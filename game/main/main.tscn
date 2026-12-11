@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[node name="Main" type="Node2D"]
+
+[node name="StartupUI" type="CanvasLayer" parent="."]
+
+[node name="Status" type="Label" parent="StartupUI"]
+offset_left = 32.0
+offset_top = 28.0
+theme_override_font_sizes/font_size = 24
+text = "KRAFTON Game Jam | Starter scene"
