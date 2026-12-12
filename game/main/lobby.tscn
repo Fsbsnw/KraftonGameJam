@@ -2,17 +2,9 @@
 
 [ext_resource type="Script" path="res://game/main/lobby.gd" id="script"]
 [ext_resource type="VideoStream" path="res://assets/art/lobby/duel.ogv" id="video"]
-[ext_resource type="Texture2D" path="res://assets/art/lobby/swing_state.png" id="title"]
-[ext_resource type="Shader" path="res://game/main/lobby_title.gdshader" id="cutout"]
+[ext_resource type="PackedScene" path="res://game/main/title.tscn" id="title"]
 [ext_resource type="Texture2D" path="res://assets/art/tiny_ui/Icon_10.png" id="gear"]
 [ext_resource type="FontFile" path="res://assets/fonts/DungGeunMo.ttf" id="font"]
-
-[sub_resource type="ShaderMaterial" id="title_material"]
-shader = ExtResource("cutout")
-
-[sub_resource type="AtlasTexture" id="title_region"]
-atlas = ExtResource("title")
-region = Rect2(64, 264, 2592, 996)
 
 [sub_resource type="StyleBoxFlat" id="blue"]
 bg_color = Color(0.0667, 0.298, 0.373, 1)
@@ -143,18 +135,12 @@ autoplay = true
 loop = true
 volume = 0.7
 
-[node name="Title" type="TextureRect" parent="."]
-texture_filter = 4
-material = SubResource("title_material")
+[node name="Title" parent="." instance=ExtResource("title")]
 layout_mode = 0
 offset_left = 315.0
 offset_top = 16.0
 offset_right = 837.0
 offset_bottom = 217.0
-mouse_filter = 2
-texture = SubResource("title_region")
-expand_mode = 1
-stretch_mode = 5
 
 [node name="Start" type="Button" parent="."]
 layout_mode = 0

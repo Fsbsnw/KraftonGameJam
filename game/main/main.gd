@@ -23,6 +23,7 @@ var replay_requested := false
 var previewing := false
 var hand_tween: Tween
 @onready var field = $Field
+var guide := preload("res://game/main/battle_guide.gd").new()
 
 func _ready():
 	game.entrance_damage_percent = entrance_damage_percent
@@ -45,6 +46,7 @@ func _ready():
 	$Result/Title.add_theme_font_size_override("font_size",34)
 	$Result/Title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	field.game = game
+	add_child(guide)
 	update_hand(false)
 	get_window().mouse_exited.connect(show_preview.bind(-1))
 	$Result.z_index = 2
@@ -102,8 +104,11 @@ func update_hand(animated = true):
 	show_preview(index)
 
 func show_preview(index):
-	if busy or $Result.visible:
+	if busy or $Result.visible or guide.visible:
 		return
+	preview_card(index)
+
+func preview_card(index):
 	if index>=game.hand.size():
 		index = -1
 	field.hover = index>=0
@@ -167,6 +172,8 @@ func _unhandled_input(event: InputEvent):
 		preview_boss()
 
 func preview_boss():
+	if guide.visible:
+		return
 	if previewing:
 		replay_requested = true
 		return
@@ -184,6 +191,7 @@ func preview_boss():
 	update_hand(false)
 
 func play_boss_entrance(preview := false):
+	guide.help_button.hide()
 	var visible_cards := buttons.filter(func(button): return button.visible)
 	for button in buttons:
 		button.hide()
@@ -195,14 +203,16 @@ func play_boss_entrance(preview := false):
 		field.react("hit", "idle")
 		shake_camera()
 	await field.entrance_finished
+	guide.help_button.show()
 	$End.show()
 	for button in visible_cards:
 		button.show()
 
 func commit(index):
-	if busy or $Result.visible or index>=game.hand.size():
+	if busy or guide.visible or $Result.visible or index>=game.hand.size():
 		return
 	busy = true
+	guide.help_button.disabled = true
 	field.hover = false
 	$End.disabled = true
 	for button in buttons:
@@ -241,4 +251,5 @@ func commit(index):
 		$Result.show()
 		return
 	busy = false
+	guide.help_button.disabled = false
 	update_hand()

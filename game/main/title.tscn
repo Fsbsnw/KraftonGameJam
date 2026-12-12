@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://assets/art/lobby/swing_state.png" id="title"]
+[ext_resource type="Shader" path="res://game/main/lobby_title.gdshader" id="cutout"]
+
+[sub_resource type="ShaderMaterial" id="title_material"]
+shader = ExtResource("cutout")
+
+[sub_resource type="AtlasTexture" id="title_region"]
+atlas = ExtResource("title")
+region = Rect2(64, 264, 2592, 996)
+
+[node name="Title" type="TextureRect"]
+texture_filter = 4
+material = SubResource("title_material")
+mouse_filter = 2
+texture = SubResource("title_region")
+expand_mode = 1
+stretch_mode = 5

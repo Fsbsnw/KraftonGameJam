@@ -1,6 +1,7 @@
 extends Node2D
 
 const UI = preload("res://game/main/tiny_ui.gd")
+const TITLE = preload("res://game/main/title.tscn")
 const HPFeedback = preload("res://game/main/hp_feedback.gd")
 const Marker = preload("res://game/main/balance_marker.gd")
 const BAR = preload("res://assets/art/tiny_ui/BigBar_Base.png")
@@ -13,7 +14,7 @@ const GOLD = Color("ffce72")
 const WHITE = Color("f5f2e9")
 const DIM = Color("adbed2")
 const DARK = Color("0e1726")
-var font
+var font: Font
 var shown_orb := -3.0
 var shown_pivot := 0.0
 var orb_marker := Marker.new(preload("res://assets/art/balance/mana.png"), Color("70efff"))
@@ -26,6 +27,12 @@ var hover := false
 var elapsed := 0.0
 var hp_feedback := [HPFeedback.new(), HPFeedback.new()]
 var last_turn := -1
+
+func _ready():
+	var title := TITLE.instantiate() as TextureRect
+	title.position = Vector2(478,3)
+	title.size = Vector2(196,75)
+	add_child(title)
 
 func sync(field, delta: float):
 	visible = field.intro == null
@@ -75,9 +82,22 @@ func header():
 		for j in [1,2,3]:
 			box(x+j*90-1,36,3,15,DARK)
 		_draw_hp_impact(x, side, life)
-	UI.ribbon(self,Rect2(466,2,220,44),4)
-	txt(444,31,264,"마력 저울",WHITE,20)
-	txt(444,68,264,"왕국 전쟁    /    %02d 턴"%game.turn,WHITE,15)
+	_draw_turn()
+
+func _draw_turn():
+	const PX := 22
+	const GAP := 6
+	var number := str(game.turn)
+	var digits := font.get_string_size(number,HORIZONTAL_ALIGNMENT_LEFT,-1,PX).x
+	var width := digits + GAP + font.get_string_size("턴",HORIZONTAL_ALIGNMENT_LEFT,-1,PX).x
+	var start := Vector2(roundf(576 - (width + 1) * 0.5),97)
+	for part in [number, "턴"]:
+		var tint := Color("ffe346") if part == number else Color.WHITE
+		draw_string_outline(font,start,part,HORIZONTAL_ALIGNMENT_LEFT,-1,PX,5,Color("172631"))
+		# One extra pixel of weight on both parts of the turn label.
+		draw_string(font,start,part,HORIZONTAL_ALIGNMENT_LEFT,-1,PX,tint)
+		draw_string(font,start + Vector2.RIGHT,part,HORIZONTAL_ALIGNMENT_LEFT,-1,PX,tint)
+		start.x += digits + GAP
 
 func _draw_hp_fill(x: float, side: int, life: int, color: Color) -> void:
 	var fx = hp_feedback[side]
