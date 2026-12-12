@@ -1,11 +1,176 @@
 [gd_scene format=3]
 
-[node name="Main" type="Node2D"]
+[ext_resource type="Script" path="res://game/main/main.gd" id="1"]
+[ext_resource type="Script" path="res://game/main/board.gd" id="2"]
+[ext_resource type="Script" path="res://game/main/sound.gd" id="3"]
 
-[node name="StartupUI" type="CanvasLayer" parent="."]
+[sub_resource type="SystemFont" id="Font"]
+font_names = PackedStringArray("Malgun Gothic", "Noto Sans CJK KR", "Arial")
 
-[node name="Status" type="Label" parent="StartupUI"]
-offset_left = 32.0
-offset_top = 28.0
-theme_override_font_sizes/font_size = 24
-text = "KRAFTON Game Jam | Starter scene"
+[sub_resource type="Theme" id="Theme"]
+default_font = SubResource("Font")
+default_font_size = 16
+
+[node name="Main" type="Control"]
+mouse_filter = 2
+offset_right = 1152.0
+offset_bottom = 648.0
+theme = SubResource("Theme")
+script = ExtResource("1")
+
+[node name="Board" type="Node2D" parent="."]
+position = Vector2(297,45)
+script = ExtResource("2")
+
+[node name="Sound" type="AudioStreamPlayer" parent="."]
+script = ExtResource("3")
+
+[node name="Effect" type="AudioStreamPlayer" parent="."]
+
+[node name="Title" type="Label" parent="."]
+offset_left = 24
+offset_top = 36
+offset_right = 284
+offset_bottom = 116
+theme_override_font_sizes/font_size = 23
+theme_override_colors/font_color = Color(1,0.8,0.42,1)
+text = "용사 때려치우고\n마왕합니다"
+
+[node name="Floor" type="Label" parent="."]
+offset_left = 24
+offset_top = 130
+offset_right = 289
+offset_bottom = 210
+theme_override_font_sizes/font_size = 20
+
+
+[node name="Health" type="ProgressBar" parent="."]
+offset_left = 24
+offset_top = 223
+offset_right = 268
+offset_bottom = 240
+
+show_percentage = false
+modulate = Color(1,0.55,0.42,1)
+
+[node name="Info" type="Label" parent="."]
+offset_left = 24
+offset_top = 249
+offset_right = 289
+offset_bottom = 424
+theme_override_font_sizes/font_size = 16
+
+
+[node name="Cards" type="Label" parent="."]
+offset_left = 24
+offset_top = 425
+offset_right = 292
+offset_bottom = 645
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(1,0.8,0.42,1)
+
+[node name="Guide" type="Label" parent="."]
+offset_left = 879
+offset_top = 42
+offset_right = 1149
+offset_bottom = 226
+theme_override_font_sizes/font_size = 16
+text = "제한 턴 안에 HP 0 달성\n최대 HP + 보호막 50이면 실패\n\n!   붉은 칸   공격 예고\n♥  초록 칸   치유 예고\n◇  분홍 칸   보호막 예고\nWASD · 방향키 · 인접 칸 클릭"
+
+[node name="Skill0" type="Button" parent="."]
+offset_left = 878
+offset_top = 238
+offset_right = 1129
+offset_bottom = 286
+theme_override_font_sizes/font_size = 15
+focus_mode = 0
+
+[node name="Skill1" type="Button" parent="."]
+offset_left = 878
+offset_top = 294
+offset_right = 1129
+offset_bottom = 342
+theme_override_font_sizes/font_size = 15
+focus_mode = 0
+
+[node name="Skill2" type="Button" parent="."]
+offset_left = 878
+offset_top = 350
+offset_right = 1129
+offset_bottom = 398
+theme_override_font_sizes/font_size = 15
+focus_mode = 0
+
+[node name="Log" type="Label" parent="."]
+offset_left = 879
+offset_top = 417
+offset_right = 1129
+offset_bottom = 601
+theme_override_font_sizes/font_size = 15
+autowrap_mode = 3
+
+[node name="Hint" type="Label" parent="."]
+offset_left = 200
+offset_top = 611
+offset_right = 952
+offset_bottom = 645
+theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(1,0.8,0.42,1)
+
+[node name="Overlay" type="ColorRect" parent="."]
+offset_left = 0
+offset_top = 0
+offset_right = 1152
+offset_bottom = 648
+
+color = Color(0.055,0.062,0.12,0.985)
+
+[node name="Header" type="Label" parent="Overlay"]
+offset_left = 30
+offset_top = 63
+offset_right = 1122
+offset_bottom = 127
+theme_override_font_sizes/font_size = 33
+theme_override_colors/font_color = Color(1,0.8,0.42,1)
+horizontal_alignment = 1
+
+[node name="Story" type="Label" parent="Overlay"]
+offset_left = 40
+offset_top = 141
+offset_right = 1112
+offset_bottom = 273
+theme_override_font_sizes/font_size = 19
+horizontal_alignment = 1
+
+[node name="Choice0" type="Button" parent="Overlay"]
+offset_left = 181
+offset_top = 274
+offset_right = 971
+offset_bottom = 348
+theme_override_font_sizes/font_size = 16
+focus_mode = 0
+
+[node name="Choice1" type="Button" parent="Overlay"]
+offset_left = 181
+offset_top = 356
+offset_right = 971
+offset_bottom = 430
+theme_override_font_sizes/font_size = 16
+focus_mode = 0
+
+[node name="Choice2" type="Button" parent="Overlay"]
+offset_left = 181
+offset_top = 438
+offset_right = 971
+offset_bottom = 512
+theme_override_font_sizes/font_size = 16
+focus_mode = 0
+
+[node name="Choice3" type="Button" parent="Overlay"]
+offset_left = 181
+offset_top = 520
+offset_right = 971
+offset_bottom = 594
+theme_override_font_sizes/font_size = 16
+focus_mode = 0
