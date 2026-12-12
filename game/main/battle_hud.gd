@@ -184,18 +184,72 @@ func track():
 		draw_circle(p,3,GOLD if n==anchor else WHITE)
 		txt(p.x-22,p.y-18,44,str(absi(n-anchor)),GOLD if n==anchor else WHITE,16)
 	const FOOT := Vector2(0, 24)
-	if hover:
+	if hover and forecast.valid:
 		if forecast.pivot != game.pivot:
 			pivot_marker.preview(self, point(forecast.pivot) + FOOT, elapsed)
 		if forecast.orb != game.orb:
 			orb_marker.preview(self, point(forecast.orb), elapsed)
 	pivot_marker.draw(self, point(shown_pivot) + FOOT, motion_time)
 	orb_marker.draw(self, point(shown_orb), motion_time)
-	var distance = roundi(shown_orb - shown_pivot)
-	mana_counter(71,maxi(0,-distance),false)
-	mana_counter(1037,maxi(0,distance),true)
+	mana_counter(71,maxi(0,game.remaining),false)
+	mana_counter(1037,maxi(0,-game.remaining),true)
+
+func forecast_panel():
+	if not hover and not (game.oath or game.extra_draw or game.locked or game.penalty):
+		return
+	var status := PackedStringArray()
+	if game.oath:
+		status.append("첫 타 +%d" % game.oath)
+	if game.extra_draw:
+		status.append("다음 턴 +%d장" % game.extra_draw)
+	if game.locked:
+		status.append("과반선 고정")
+	if game.penalty:
+		status.append("적 마력 −%d" % game.penalty)
+	if status.is_empty():
+		if game.territory() <= 0.4:
+			status.append("열세 · 타격 +2")
+		elif game.territory() >= 0.6:
+			status.append("우세 · 턴 시작 회복")
+	if not status.is_empty():
+		txt(4,495,206," · ".join(status.slice(0,2)),GOLD,14)
+	if not forecast or not hover:
+		return
+	var m = forecast
+	var action := "계속 행동"
+	var detail := "남은 마력 %d" % m.remaining
+	var tint := BLUE
+	if not m.valid:
+		action = "사용 불가"
+		detail = "체력 1 이상 필요"
+		tint = RED
+	elif not m.enemy:
+		action = "승리"
+		detail = "반격 없음"
+		tint = GOLD
+	elif m.ends:
+		action = "0점 종료" if m.remaining == 0 else "턴 종료"
+		if m.excess:
+			action = "마력 초과 +%d" % m.excess
+		detail = "적 마력 %d · 반격 %d" % [m.mana,m.hit]
+		tint = GOLD
+	txt(944,452,198,action,tint,17)
+	txt(944,476,198,detail,WHITE,15)
+	if m.valid:
+		txt(944,501,198,"남는 HP %d" % m.survival if m.survival else "패배 예상",WHITE if m.survival else RED,16)
+		var effect := "피해 %d" % m.attack if m.attack else "내 HP %+d" % (m.hp-game.hp)
+		if m.hits.size() > 1:
+			effect += " · %d회" % m.hits.size()
+		if m.summons:
+			effect = "보스 등장 · HP −%d" % m.entrance_damage
+		elif m.attack and m.hp > game.hp:
+			effect += " · 회복 %d" % (m.hp-game.hp)
+		txt(4,453,206,effect,GOLD,16)
+		if m.swings:
+			txt(4,475,206,"스윙 ×%d" % m.swings,WHITE,15)
 
 func _draw():
 	if game:
 		header()
 		track()
+		forecast_panel()

@@ -2,10 +2,12 @@ extends Control
 
 const UI = preload("res://game/main/tiny_ui.gd")
 const CAPTAIN = preload("res://assets/art/tutorial/captain.png")
-var seen_path := "user://battle_guide_v1.cfg"
+# Bump when the rules change and returning players need a new walkthrough.
+const GUIDE_VERSION := 2
+var seen_path := "user://battle_guide_v%d.cfg" % GUIDE_VERSION
 const PANEL := Rect2(160, 118, 832, 209)
-const TITLES := ["전투 목표", "손패와 비용", "마력 저울", "카드 미리보기", "브레이크", "턴 종료와 반격", "기마 보스"]
-enum Step { GOAL, HAND, MANA, TRY, BREAK, END, BOSS }
+const TITLES := ["전투 목표", "손패와 비용", "마력 저울", "카드 미리보기", "스윙과 과반선", "턴 종료와 반격", "우세와 열세", "기마 보스"]
+enum Step { GOAL, HAND, MANA, TRY, SWING, END, BALANCE, BOSS }
 
 var help_button := Button.new()
 var previous := Button.new()
@@ -39,8 +41,12 @@ func _button(parent, button: Button, caption: String, bounds: Rect2, action: Cal
 	button.pressed.connect(action)
 	parent.add_child(button)
 
+func _has_seen_guide() -> bool:
+	var config := ConfigFile.new()
+	return config.load(seen_path) == OK and config.get_value("tutorial", "seen", false) == true
+
 func open_first_time():
-	if not FileAccess.file_exists(seen_path):
+	if not _has_seen_guide():
 		open()
 
 func open():
@@ -50,7 +56,7 @@ func open():
 	_step(-TITLES.size())
 
 func close():
-	if not FileAccess.file_exists(seen_path):
+	if not _has_seen_guide():
 		var config := ConfigFile.new()
 		config.set_value("tutorial", "seen", true)
 		if config.save(seen_path) != OK:
@@ -106,7 +112,7 @@ func _unhandled_key_input(event: InputEvent):
 
 func _focus() -> Rect2:
 	match page:
-		Step.GOAL, Step.BREAK:
+		Step.GOAL, Step.SWING, Step.BALANCE:
 			return Rect2(4,4,1144,99)
 		Step.HAND:
 			return Rect2(200,443,752,201)
@@ -128,25 +134,32 @@ func _explanation() -> Array:
 			return ["카드 왼쪽 위 숫자가 마력 비용입니다. 클릭하면 카드를 씁니다.",
 				"한 턴에 네 번째로 내는 카드부터는 각각 마력이 1 더 듭니다."]
 		Step.MANA:
-			return ["비용만큼 구슬이 오른쪽으로 갑니다. 세모 받침대까지는 안전합니다.",
-				"파란 수정은 남은 마력, 붉은 수정은 넘친 마력을 표시합니다."]
+			return ["매 턴 기본 마력은 3입니다. 구슬이 세모에 닿으면 0점 종료!",
+				"파란 수정은 남은 마력, 붉은 수정은 적에게 넘길 초과분입니다."]
 		Step.TRY:
 			if selected < 0:
 				return ["카드에 마우스를 올리면 이동할 위치가 반투명하게 보입니다.", "이 안내 중에는 카드를 소모하지 않습니다."]
 			var move = game.preview(selected)
 			var outcome = "턴 종료" if move.ends else "계속 행동"
+			if not move.valid:
+				var card = game.CARDS[game.hand[selected]]
+				return ["%s 카드를 쓰려면 HP %d가 필요합니다." % [card[0],card[5]],
+					"체력을 써도 HP가 1 이상 남아야 합니다."]
 			if move.enemy == 0:
 				outcome = "승리"
-			elif move.entrance_damage >= game.hp:
+			elif move.survival == 0:
 				outcome = "패배"
-			return ["아래 카드를 가리켜 보세요. 반투명 표시는 이동할 자리입니다.",
-				"%s   ·   피해 %d   ·   초과 %d   ·   %s" % [game.CARDS[game.hand[selected]][0],move.attack,move.excess,outcome]]
-		Step.BREAK:
-			return ["HP가 75, 50, 25까지 떨어질 때마다 브레이크가 일어납니다.",
-				"맞은 쪽으로 받침대가 한 칸 움직이고, 그쪽 마력이 1 줄어듭니다."]
+			return ["카드를 가리켜 보세요. 반투명 구슬이 도착할 자리입니다.",
+				"%s · 피해 %d · 남는 HP %d · %s" % [game.CARDS[game.hand[selected]][0],move.attack,move.survival,outcome]]
+		Step.SWING:
+			return ["적 HP가 처음 75, 50, 25 이하가 되면 과반선이 한 칸씩 오릅니다.",
+				"과반선 +2부터 적 기본 마력이 1로 줄고, +3이면 우리 타격도 +3!"]
 		Step.END:
-			return ["턴 종료를 누르거나 손패를 다 쓰면 제국이 반격합니다.",
-				"구슬이 세모를 넘어도 턴이 끝납니다. 넘친 마력은 적에게 갑니다."]
+			return ["마력이나 카드가 다 떨어지면 반격을 받습니다. 먼저 끝내도 됩니다.",
+				"마력을 넘겨 쓰면 적이 강해집니다. 카드 옆의 예상 반격을 보세요."]
+		Step.BALANCE:
+			return ["양쪽 HP를 합쳐 우리 몫이 60% 이상이면 턴 시작에 HP 2 회복!",
+				"40% 이하면 타격마다 피해가 2씩 늘어납니다."]
 	var percent := String.num(game.entrance_damage_percent, 1).trim_suffix(".0")
 	return ["제국 HP가 처음 25 이하가 되면 50으로 회복하고 보스가 나옵니다.",
 		"등장 피해는 우리 현재 HP의 %s%%. 이후 적 공격은 1.5배입니다." % percent]

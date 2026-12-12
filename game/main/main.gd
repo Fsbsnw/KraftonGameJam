@@ -28,13 +28,6 @@ var guide := preload("res://game/main/battle_guide.gd").new()
 func _ready():
 	game.entrance_damage_percent = entrance_damage_percent
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	for i in 5:
-		var button = get_node("Card"+str(i))
-		button.pivot_offset = button.size * 0.5
-		buttons.append(button)
-		button.mouse_entered.connect(show_preview.bind(i))
-		button.mouse_exited.connect(show_preview.bind(-1))
-		button.pressed.connect(commit.bind(i))
 	$End.pressed.connect(commit.bind(-1))
 	$End.mouse_entered.connect(show_preview.bind(-1))
 	$Result/Retry.pressed.connect(restart)
@@ -73,6 +66,22 @@ func shake_frame(progress: float):
 	var direction = Vector2(sin(phase), cos(phase * 0.73))
 	$Camera2D.offset = direction.limit_length() * shake_strength * (1.0 - progress)
 
+func ensure_slots():
+	while buttons.size() < maxi(5,game.hand.size()):
+		var i := buttons.size()
+		var button = get_node_or_null("Card"+str(i))
+		if not button:
+			button = $Card0.duplicate(0)
+			button.set_script($Card0.get_script())
+			button.name = "Card"+str(i)
+			add_child(button)
+			move_child(button,$End.get_index())
+		button.pivot_offset = button.size * 0.5
+		buttons.append(button)
+		button.mouse_entered.connect(show_preview.bind(i))
+		button.mouse_exited.connect(show_preview.bind(-1))
+		button.pressed.connect(commit.bind(i))
+
 func arrange_hand(animated = true):
 	if hand_tween:
 		hand_tween.kill()
@@ -81,7 +90,7 @@ func arrange_hand(animated = true):
 		hand_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	for i in game.hand.size():
 		var card = buttons[i]
-		var slot = i - (game.hand.size() - 1) * 0.5
+		var slot = (i - (game.hand.size() - 1) * 0.5) * minf(1.0,4.2/maxi(1,game.hand.size()-1))
 		var destination = Vector2(576 + slot * 130, 519 + slot * slot * 10)
 		card.fan_angle = deg_to_rad(slot * 6.0)
 		destination.x -= card.size.x * 0.5
@@ -91,10 +100,14 @@ func arrange_hand(animated = true):
 			card.position = destination
 
 func update_hand(animated = true):
+	ensure_slots()
 	for i in buttons.size():
 		var button = buttons[i]
 		button.visible = i<game.hand.size()
 		button.disabled = busy
+		if button.visible:
+			var id = game.hand[i]
+			button.update_card(id, game.cost(id), game.played >= 3, false, game.can_play(i))
 	$End.disabled = busy
 	arrange_hand(animated)
 	var index = -1
@@ -113,12 +126,9 @@ func preview_card(index):
 		index = -1
 	field.hover = index>=0
 	field.forecast = game.preview(index)
-	field.queue_redraw()
+	field.hud.queue_redraw()
 	for i in game.hand.size():
-		var id = game.hand[i]
-		var preview = game.preview(i)
-		buttons[i].update_card(id, game.cost(id), game.played >= 3, i == index,
-			preview.attack, preview.pivot - game.pivot)
+		buttons[i].set_raised(i == index)
 
 func reveal_action(move, index := -1):
 	var overlay = $EnemyAction
@@ -144,7 +154,7 @@ func reveal_action(move, index := -1):
 		card.z_index = 3
 		destination = Vector2(576, 230) - card.pivot_offset
 	else:
-		card.show_enemy_move(move, game.counter_result(move).pivot - game.pivot)
+		card.show_enemy_move(move, move.counter_pivot - game.pivot)
 		card.position = destination
 		card.scale = Vector2.ONE * 0.08
 		card.rotation = deg_to_rad(14)
@@ -209,7 +219,7 @@ func play_boss_entrance(preview := false):
 		button.show()
 
 func commit(index):
-	if busy or guide.visible or $Result.visible or index>=game.hand.size():
+	if busy or guide.visible or $Result.visible or not game.can_play(index):
 		return
 	busy = true
 	guide.help_button.disabled = true
@@ -224,23 +234,29 @@ func commit(index):
 	if move.attack:
 		field.react("attack", "hit")
 		shake_camera()
+		for hit in range(1,move.hits.size()):
+			await get_tree().create_timer(0.21).timeout
+			field.react("attack", "hit")
+			shake_camera()
 	field.forecast = move
-	if not move.healing and (move.attack>=15 or move.breaks):
+	if not move.summons and (move.attack>=15 or move.swings):
 		field.meteor(1)
 	field.queue_redraw()
 	for button in buttons:
 		button.set_raised(false)
-	if move.healing:
+		if move.ends:
+			button.hide()
+	if move.summons:
 		await play_boss_entrance()
 	elif move.ends or not game.enemy:
 		await get_tree().create_timer(0.78).timeout
 	if move.ends and game.hp > 0:
 		await reveal_action(move)
-		var broken = game.counter(move)
+		game.counter(move)
 		field.react("hit", "attack")
 		field.animate_track()
 		shake_camera()
-		if move.hit>=15 or broken:
+		if move.tier >= 1:
 			field.meteor(-1)
 		field.forecast = game.preview()
 		field.queue_redraw()
