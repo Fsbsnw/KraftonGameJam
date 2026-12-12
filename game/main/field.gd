@@ -1,5 +1,15 @@
 extends Node2D
 
+const TERRAIN = preload("res://assets/art/kingdom/Tilemap_color1.png")
+const FIRE = preload("res://assets/art/kingdom/Fire_03.png")
+const DUST = preload("res://assets/art/kingdom/Dust_01.png")
+const ROCK = preload("res://assets/art/kingdom/Rock3.png")
+# Source Y cutoffs for the left tower, keep and right tower.
+const DAMAGE_CUTS = [[0,0,0], [114,0,0], [147,0,128], [176,151,175], [256,256,256]]
+var castle_stage = [0,0]
+var previous_stage = [0,0]
+var collapse_age = [1.0,1.0]
+const TROOP_SCALE = 260.0 / 168.0
 const UI = preload("res://game/main/tiny_ui.gd")
 const HPFeedback = preload("res://game/main/hp_feedback.gd")
 const GOLD_PIVOT = preload("res://assets/art/kingdom/Gold.png")
@@ -31,7 +41,7 @@ const LANCER_RIGHT_DEFENCE = [preload("res://assets/art/kingdom/Blue-Lancer_Righ
 const STANDING = [IDLE, LANCER_IDLE, ARCHER_IDLE]
 const MOVING = [RUN, LANCER_RUN, ARCHER_RUN]
 const STRIKING = [ATTACK, LANCER_RIGHT_ATTACK, ARCHER_SHOOT]
-const DEFENDING = [GUARD, LANCER_RIGHT_DEFENCE, ARCHER_IDLE]
+const HIT_POSES = [GUARD, LANCER_RIGHT_DEFENCE, ARCHER_IDLE]
 const ACTION_TIME = 0.46
 var hp_feedback := [HPFeedback.new(), HPFeedback.new()]
 var elapsed := 0.0
@@ -51,8 +61,6 @@ const DARK = Color("0e1726")
 var game
 var forecast
 var hover = false
-var message = ""
-var waiting = false
 var impact = 0.0
 var target = 0
 var boundary = 576.0
@@ -82,6 +90,15 @@ func _process(delta):
 	if not game:
 		return
 	var goal = lerpf(100,1052,game.territory())
+	for team in 2:
+		var life = game.hp if team == 0 else game.enemy
+		var stage = game.breaks(100, life) + int(life == 0)
+		if stage != castle_stage[team]:
+			previous_stage[team] = castle_stage[team]
+			castle_stage[team] = stage
+			collapse_age[team] = 0.0
+		else:
+			collapse_age[team] += delta
 	var hp_redraw: bool = hp_feedback[0].sync(game.hp, delta)
 	hp_redraw = hp_feedback[1].sync(game.enemy, delta) or hp_redraw
 	if hp_redraw:
@@ -99,17 +116,15 @@ func _process(delta):
 
 func meteor(side):
 	target = side
-	strike = Vector2(clampf(boundary+side*100,100,1052),210)
+	strike = Vector2(clampf(boundary+side*100,100,1052),238)
 	impact = 0.68
 
 func txt(x,y,width,value,color=WHITE,px=15,alignment=HORIZONTAL_ALIGNMENT_CENTER):
+	draw_string_outline(font, Vector2(x,y), value, alignment, width, px, 4, Color("172631"))
 	draw_string(font,Vector2(x,y),value,alignment,width,px,color)
 
 func box(x,y,w,h,color):
 	draw_rect(Rect2(x,y,w,h),color)
-
-func tri(pos,w,h,color):
-	draw_colored_polygon(PackedVector2Array([pos,pos+Vector2(w,h),pos+Vector2(-w,h)]),color)
 
 func flag(x,y,cloth,direction):
 	box(x-1,y,3,42,GOLD)
@@ -122,8 +137,6 @@ func role_for(index: int, count: int) -> Role:
 		return Role.SWORD
 	if index + 3 >= count:
 		return Role.BOW
-	if index < 6 and count >= 12:
-		return Role.SWORD
 	return Role.SPEAR
 
 func soldier(pos: Vector2, side: int, index: int, count: int):
@@ -144,8 +157,8 @@ func soldier(pos: Vector2, side: int, index: int, count: int):
 		phase = progress * sheet.get_width() / sheet.get_height()
 		if role != Role.BOW:
 			pos.x -= side * sin(progress * PI) * 10
-	elif action_left > 0 and motion in ["guard","hit"]:
-		sheet = DEFENDING[role][team]
+	elif action_left > 0 and motion == "hit":
+		sheet = HIT_POSES[role][team]
 	elif advancing:
 		sheet = MOVING[role][team]
 		phase *= 1.6
@@ -162,40 +175,133 @@ func soldier(pos: Vector2, side: int, index: int, count: int):
 	var frame_size = sheet.get_height()
 	var frame = int(phase) % floori(float(sheet.get_width()) / frame_size)
 	draw_set_transform(pos.round(),angle,Vector2(-side,1))
-	var extent = roundf(frame_size * 40.0 / 192.0)
-	draw_texture_rect_region(sheet, Rect2(-extent,-extent-14,extent*2,extent*2),
+	var extent = roundf(frame_size * 40.0 * TROOP_SCALE / 192.0)
+	draw_texture_rect_region(sheet, Rect2(-extent,-extent-22,extent*2,extent*2),
 		Rect2(frame * frame_size,0,frame_size,frame_size),tint)
 	draw_set_transform(Vector2.ZERO)
 
+func terrain():
+	# The bottom row includes the grass fringe. Keep an extra tile for camera shake.
+	for x in range(-64,1216,64):
+		for y in range(576,712,64):
+			draw_texture_rect_region(TERRAIN,Rect2(x,y,64,64),Rect2(64,64,64,64),Color("50615e"))
+		# Extend only the rock face, keeping the top and foot at native scale.
+		draw_texture_rect_region(TERRAIN,Rect2(x,448,64,12),Rect2(384,320,64,12))
+		draw_texture_rect_region(TERRAIN,Rect2(x,460,64,108),Rect2(384,332,64,36))
+		draw_texture_rect_region(TERRAIN,Rect2(x,568,64,16),Rect2(384,368,64,16))
+		for y in range(-56,392,64):
+			draw_texture_rect_region(TERRAIN, Rect2(x,y,64,64), Rect2(64,64,64,64))
+		draw_texture_rect_region(TERRAIN, Rect2(x,392,64,64), Rect2(64,128,64,64))
+
+func castle_cut(stage: int, column: int) -> int:
+	var part = 0 if column < 5 else 2 if column >= 15 else 1
+	var cut = DAMAGE_CUTS[stage][part]
+	if cut == 0 or cut == 256:
+		return cut
+	return cut + (column * 13 % 23) - 11
+
+const CASTLE_SCALE = Vector2(218.0/320.0,174.0/256.0)
+
+func draw_collapse(team: int, origin: Vector2, age: float):
+	for col in 20:
+		var top = castle_cut(previous_stage[team],col)
+		var cut = castle_cut(castle_stage[team],col)
+		if top >= cut:
+			continue
+		# Break the lost masonry into staggered courses. Lower stones land first.
+		var x = col*16+8
+		var floor_y = 216 + col*17%19
+		for y in range(maxi(40,top),mini(cut,240),24):
+			var seed_id = (col*31+y*7)%53
+			var t = clampf((age-0.014*(col%5)-0.001*seed_id)/0.36,0,1)
+			var size = Vector2(16,mini(24,cut-y))
+			var center = Vector2(x,y+size.y/2)
+			var fall = maxf(0,floor_y-center.y)
+			var offset = Vector2((seed_id-26)*1.6*t,fall*t*t-(40+seed_id)*t*(1-t))
+			var pos = origin+(center+offset)*CASTLE_SCALE
+			var angle = snappedf((seed_id-26)*0.09*t,PI/16)
+			draw_set_transform(pos.round(),angle,CASTLE_SCALE)
+			var shade = 1.0-0.52*t
+			draw_texture_rect_region(CASTLE[team],Rect2(-size/2,size),
+				Rect2(center-size/2,size),Color(shade,shade,shade,1-smoothstep(0.78,1.0,t)))
+	draw_set_transform(origin,0,CASTLE_SCALE)
+	for col in range(1,20,2):
+		var cut = castle_cut(castle_stage[team],col)
+		if cut <= castle_cut(previous_stage[team],col):
+			continue
+		for landing in 2:
+			var t = (age-0.04*(col%3)-0.26*landing)/0.42
+			if t < 0 or t >= 1:
+				continue
+			var center = Vector2(col*16+8+(col%4-2)*22*t,(218 if landing else mini(cut,200))-28*t)
+			var size = Vector2.ONE*(88+56*t)
+			draw_texture_rect_region(DUST,Rect2((center-size/2).round(),size),
+				Rect2(int(t*8)*64,0,64,64),Color(0.94,0.86,0.72,0.88))
+
+func draw_castle(team: int):
+	var stage = castle_stage[team]
+	var age = floorf(collapse_age[team]*60)/60
+	var origin = Vector2(-2 if team == 0 else 936,82)
+	if stage > previous_stage[team] and age < 0.22:
+		origin.x += roundf(5*cos(age*72)*(1-age/0.22))
+	draw_set_transform(origin,0,CASTLE_SCALE)
+	if stage == 0:
+		draw_texture(CASTLE[team],Vector2.ZERO)
+	else:
+		var growth = smoothstep(0.24,0.44,age) if previous_stage[team] < stage else 1.0
+		if stage == 4:
+			# Settle the fallen keep behind the foreground rubble.
+			for i in range(1,10):
+				var height = (48-abs(i-5)*8+i*13%17)*growth
+				var base = Vector2(i*32,222-height)
+				draw_texture_rect(ROCK,Rect2(base-Vector2(50,66),Vector2(100,100)),
+					false,Color(0.62,0.67,0.72,growth))
+				var brick = Rect2(92+i*11,142,28,21)
+				draw_texture_rect_region(CASTLE[team],Rect2(base-Vector2(14,6),brick.size),
+					brick,Color(0.72,0.72,0.72,growth))
+		for col in 20:
+			var x = col * 16
+			var cut = castle_cut(stage,col)
+			if cut < 256:
+				var wall = Rect2(x,cut,16,256-cut)
+				draw_texture_rect_region(CASTLE[team],wall,wall)
+			if cut == 0:
+				continue
+			if cut < 256:
+				draw_texture_rect(ROCK,Rect2(x-18,cut-34,52,46),false)
+			var width = 52+col*23%42
+			var rise = (1-growth)*32 if castle_cut(previous_stage[team],col)==0 else 0.0
+			var base = Vector2(x+8,222+col*17%22+rise)
+			var alpha = growth if rise>0 else 1.0
+			draw_texture_rect(ROCK,Rect2(base-Vector2(width*0.5,width*0.75),Vector2.ONE*width),false,Color(1,1,1,alpha))
+		if age < 0.78 and stage > previous_stage[team]:
+			draw_collapse(team,origin,age)
+		for col in [2,10,17]:
+			var cut = castle_cut(stage,col)
+			if cut > 0:
+				var frame = (int(elapsed*14)+col)%12
+				draw_texture_rect_region(FIRE,Rect2(col*16-44,mini(cut,217)-84,100,100),Rect2(frame*64,0,64,64))
+	draw_set_transform(Vector2.ZERO)
+
 func battlefield():
-	for y in range(84,215,3):
-		box(0,y,1152,3,Color("293852").lerp(Color("efac78"),(y-84)/131.0))
-	draw_circle(Vector2(576,162),40,Color("ffdb93"))
-	for layer in 2:
-		for i in 17:
-			var height = 30+int(38*abs(sin(i*3.67+layer*4)))
-			tri(Vector2(i*80-40,195-height+layer*22),105,height+12,Color("65546a") if layer==0 else Color("3c4055"))
-	box(0,186,boundary,66,Color("203e59"))
-	box(boundary,186,1152-boundary,66,Color("592e3a"))
-	box(0,186,boundary,3,BLUE)
-	box(boundary,186,1152-boundary,3,RED)
-	draw_texture_rect(CASTLE[0],Rect2(0,70,180,144),false)
-	draw_texture_rect(CASTLE[1],Rect2(972,70,180,144),false)
+	draw_castle(0)
+	draw_castle(1)
+	box(boundary-2,122,4,222,Color("765631"))
+	box(boundary-1,122,2,222,GOLD)
 	for side in [-1,1]:
 		var life = game.hp if side<0 else game.enemy
-		var count = ceili(life*0.24)
+		var count = ceili(life*0.12)
 		var span = boundary-100 if side<0 else 1052-boundary
-		var spacing = minf(60, maxf(18, (span-50)/maxf(1,ceilf(count/3.0))))
+		var spacing = clampf((span-124) / maxf(1,ceilf(count/3.0)-1), 32, 105)
 		for row in 3:
 			for i in range(row,count,3):
-				var offset = 18.0
+				var offset = 26.0
 				if i >= 3:
-					offset = 24 + (floori(i/3.0) + 0.38*(row%2)) * spacing
-				soldier(Vector2(boundary+side*offset,201+row*22),side,i,count)
-	box(boundary-1,169,3,83,GOLD)
-	flag(boundary,129,GOLD,1)
-	box(boundary-44,101,88,24,DARK)
-	txt(boundary-44,119,88,"%d : %d"%[roundi(game.territory()*100),100-roundi(game.territory()*100)],GOLD,14)
+					offset = 29 + (floori(i/3.0) + 0.16*(row%2)) * spacing
+				soldier(Vector2(boundary+side*offset,189+row*68),side,i,count)
+	flag(boundary,120,GOLD,1)
+	box(boundary-44,92,88,24,DARK)
+	txt(boundary-44,110,88,"%d : %d"%[roundi(game.territory()*100),100-roundi(game.territory()*100)],GOLD,14)
 	if impact>0:
 		var pos = strike+Vector2(360*target,-650)*maxf(0,impact-0.48)
 		var color = Color("b294ff") if target<0 else Color("ff993e")
@@ -213,24 +319,18 @@ func header():
 	for side in [0,1]:
 		var x = 86 if side==0 else 706
 		var life = game.hp if side==0 else game.enemy
-		var shield = game.guard if side==0 else game.armor
 		var color = BLUE if side==0 else RED
 		draw_texture_rect(HELMETS[side],Rect2(3 if side==0 else 1066,0,84,84),false)
 		txt(x,25,180,"아르카디아 왕국" if side==0 else "발하임 제국",color,18,0)
-		txt(x+160,25,200,"방어 %d     HP %d / 100"%[shield,life],WHITE,15,2)
+		txt(x+160,25,200,"HP %d / 100"%life,WHITE,15,2)
 		UI.panel(self,BAR,Rect2(x-6,30,372,30),Rect2(40,9,240,51),18,10)
 		_draw_hp_fill(x, side, life, color)
 		for j in [1,2,3]:
 			box(x+j*90-1,36,3,15,DARK)
 		_draw_hp_impact(x, side, life)
-		var soldiers = "%d,%03d"%[floori(life/10.0),life%10*100] if life>=10 else str(life*100)
-		txt(x,75,160,"병력  %s명"%soldiers,DIM,16,0)
 	UI.ribbon(self,Rect2(466,2,220,44),4)
-	txt(444,31,264,"마력 저울",UI.INK,20)
+	txt(444,31,264,"마력 저울",WHITE,20)
 	txt(444,68,264,"왕국 전쟁    /    %02d 턴"%game.turn,WHITE,15)
-	var bonus = "보급선 우위  ·  턴 시작 방어 +3" if game.territory()>=0.6 else "배수진  ·  피해 +2" if game.territory()<=0.4 else "영토 균형"
-	txt(154,75,290,bonus,GOLD,13,2)
-	txt(776,75,290,"기본 마력 %d   ·   브레이크 −%d"%[1 if game.pivot>=2 else 2,game.penalty],DIM,13,2)
 
 func _draw_hp_fill(x: float, side: int, life: int, color: Color) -> void:
 	var fx = hp_feedback[side]
@@ -275,20 +375,25 @@ func _draw_hp_impact(x: float, side: int, life: int) -> void:
 	draw_string(font, label_pos, label, HORIZONTAL_ALIGNMENT_CENTER, 44, 17, Color(tint, alpha))
 
 func point(n):
-	return Vector2(576+61*n,310+(n-shown_pivot)*(shown_orb-shown_pivot)*0.48)
+	return Vector2(576+61*n,394+(n-shown_pivot)*(shown_orb-shown_pivot)*0.48)
 
 func track():
 	var axis = point(6) - point(-6)
 	draw_set_transform(point(-6),axis.angle())
 	UI.panel(self,BAR,Rect2(-14,-11,axis.length()+28,22),Rect2(40,9,240,51),18,8)
+	var split = point(-6).distance_to(point(shown_pivot))
+	var right = axis.length()+9
+	box(-9,-6,split+9,12,BLUE)
+	box(split,-6,right-split,12,RED)
+	box(-9,-6,right+9,2,Color(1,1,1,0.35))
+	box(-9,4,right+9,2,Color(0,0,0,0.24))
 	draw_set_transform(Vector2.ZERO)
-	draw_line(point(-6),point(shown_pivot),BLUE,3,true)
-	draw_line(point(shown_pivot),point(6),RED,3,true)
 	var anchor = roundi(shown_pivot)
 	for n in range(-6,7):
 		var p = point(n)
-		draw_circle(p,5,GOLD if n==anchor else DIM)
-		txt(p.x-22,p.y-18,44,str(absi(n-anchor)),GOLD if n==anchor else DIM,16)
+		draw_circle(p,5,DARK)
+		draw_circle(p,3,GOLD if n==anchor else WHITE)
+		txt(p.x-22,p.y-18,44,str(absi(n-anchor)),GOLD if n==anchor else WHITE,16)
 	var actual = point(shown_orb)
 	draw_circle(actual,13,DARK)
 	draw_texture_rect(UI.BLUE,Rect2(actual-Vector2(12,12),Vector2(24,24)),false)
@@ -303,44 +408,17 @@ func track():
 		var pos = point(forecast.pivot)+Vector2(0,6)
 		draw_polyline(PackedVector2Array([pos,pos+Vector2(-17,24),pos+Vector2(17,24),pos]),WHITE,2,true)
 	var distance = roundi(shown_orb - shown_pivot)
-	UI.ribbon(self,Rect2(11,269,164,32),0)
-	UI.ribbon(self,Rect2(977,269,164,32),2)
-	txt(8,291,169,"왕국 잔여 마력",WHITE,14)
-	txt(8,326,169,str(maxi(0,-distance)),WHITE,24)
-	txt(975,291,169,"제국 초과 마력",WHITE,14)
-	txt(975,326,169,str(maxi(0,distance)),WHITE,24)
+	UI.ribbon(self,Rect2(11,353,164,32),0)
+	UI.ribbon(self,Rect2(977,353,164,32),2)
+	txt(8,375,169,"왕국 잔여 마력",WHITE,14)
+	txt(8,410,169,str(maxi(0,-distance)),WHITE,24)
+	txt(975,375,169,"제국 초과 마력",WHITE,14)
+	txt(975,410,169,str(maxi(0,distance)),WHITE,24)
 
 func _draw():
 	if not game:
 		return
-	box(0,0,1152,648,DARK)
+	terrain()
 	header()
 	battlefield()
 	track()
-	box(24,356,1104,58,Color("202e43"))
-	var m = forecast
-	var pattern = m.pattern
-	var outcome = "턴 종료" if m.ends else "턴 유지"
-	if not m.enemy:
-		outcome = "승리"
-	var summary = "지금 종료하면" if not hover else "%s   ·   피해 %d   방어 %d"%[outcome,m.attack,m.guard-game.guard]
-	if hover and m.breaks:
-		summary += "   BREAK! ×%d"%m.breaks
-	if waiting:
-		summary = "제국 반격"
-	txt(42,381,480,summary,GOLD if hover else WHITE,16,0)
-	var detail = message if message else "구슬이 황금 받침점을 넘으면 적이 반격합니다."
-	if hover:
-		detail = "예상 거리 %d칸   ·   적 HP %d"%[absi(m.orb-m.pivot),m.enemy]
-	txt(42,403,480,detail,DIM,13,0)
-	if m.enemy:
-		txt(500,381,609,"적 마력 %d   /   %s    ·    피해 %d   (HP −%d)"%[m.mana,pattern[0],m.hit,m.loss],RED,16,2)
-		var info = "초과 %d    ·    적 방어 +%d    ·    받침점 %+d    ·    환원 +%d"%[m.excess,pattern[2],pattern[3],pattern[4]]
-		if hover and not m.ends:
-			info = "사용 후 턴 종료 시   ·   "+info
-		txt(500,403,609,info,DIM,13,2)
-	UI.wood(self,Rect2(1,415,1150,235))
-	UI.paper(self,Rect2(960,435,168,188))
-	txt(955,465,180,"사용 %d장"%game.played,UI.INK,17)
-	txt(955,492,180,"피로도  비용 +1" if game.played>=3 else "4장째부터 비용 +1",Color("af3335") if game.played>=3 else UI.INK,14)
-	txt(955,606,180,"덱 %d    버림 %d"%[game.deck.size(),game.discard.size()],UI.INK,15)
