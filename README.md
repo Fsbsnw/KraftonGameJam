@@ -1,9 +1,14 @@
-# 용사 때려치우고 마왕합니다
+# 크래프톤 게임잼
 
-Godot 프로젝트 매니저에서 project.godot을 열고 F5를 누른다. GDScript와 Compatibility 렌더러를 사용하며 로컬 검증 버전은 Godot 4.8 stable이다.
+Godot 4.7.2 / GDScript / Compatibility. 이 저장소는 새 게임을 위한 시작점이며 아직 게임 규칙은 정하지 않았다.
 
-- Space 또는 오프닝 컷 클릭으로 시작한다. 다섯 면접에서 제한 턴 안에 HP를 0으로 만든다.
-- WASD·방향키·인접 칸 클릭으로 이동한다. Space는 사직서, E는 도발, Q는 층당 한 번 쓰는 독약이다.
-- 전투 중에는 화면 오른쪽 버튼으로도 스킬을 쓸 수 있다. 보상과 경로는 숫자 키나 클릭으로 선택한다. 엔딩에서 R을 누르면 처음부터 다시 지원한다.
-- 세부 규칙은 [GDD](docs/design/GDD.md), 변경 이유는 [결정 기록](docs/decisions.md)에 있다.
-- 임포트와 부팅은 tools/smoke.ps1에 -Godot 인자로 콘솔 실행 파일 경로를 넘겨 확인한다.
+1. Godot 프로젝트 매니저에서 **Import** → 이 폴더의 `project.godot`.
+2. **F5**를 눌러 스타터 씬을 실행한다. `KRAFTON Game Jam | Starter scene`이 보이면 정상이다.
+3. `docs/design/GDD.md`에서 한 줄 콘셉트, 반복 행동, 성공·실패, 첫 판의 합격 기준부터 정한다.
+
+- `game/main/`: 시작 씬. 이후 기능별 코드·씬은 `game/` 아래 같은 폴더에 둔다.
+- `assets/`: 아트·오디오·폰트, 출처는 `docs/asset-register.csv`.
+- `docs/`: GDD, 결정 기록, 플레이테스트 체크리스트.
+- `tools/smoke.ps1`: 엔진 임포트와 초기 씬 부팅 검사. `powershell -ExecutionPolicy Bypass -File .\tools\smoke.ps1 -Godot 'C:\path\to\Godot_console.exe'` 형식으로 실행한다.
+
+AI에게 작업을 시킬 때는 루트의 `AGENTS.md`와 작업 중인 하위 폴더의 `AGENTS.md`를 읽도록 한다. 첫 세팅은 로컬 Git `main`에서 시작한다.
