@@ -1,10 +1,10 @@
 # 크래프톤 게임잼
 
-Godot 4.7.2 / GDScript / Compatibility. 이 저장소는 새 게임을 위한 시작점이며 아직 게임 규칙은 정하지 않았다.
+마력 저울 · 왕국 전쟁. GDScript / Compatibility, Godot 4.8 stable에서 실행 확인.
 
 1. Godot 프로젝트 매니저에서 **Import** → 이 폴더의 `project.godot`.
-2. **F5**를 눌러 스타터 씬을 실행한다. `KRAFTON Game Jam | Starter scene`이 보이면 정상이다.
-3. `docs/design/GDD.md`에서 한 줄 콘셉트, 반복 행동, 성공·실패, 첫 판의 합격 기준부터 정한다.
+2. **F5**로 전투를 시작한다. 카드 위에 마우스를 올려 반격을 예측하고 클릭해 사용한다.
+3. 황금 받침점을 넘기거나 턴 종료를 누르면 제국이 반격한다. 적 HP를 먼저 0으로 만들면 승리한다. 세부 규칙은 [GDD](docs/design/GDD.md)에 있다.
 
 - `game/main/`: 시작 씬. 이후 기능별 코드·씬은 `game/` 아래 같은 폴더에 둔다.
 - `assets/`: 아트·오디오·폰트, 출처는 `docs/asset-register.csv`.
