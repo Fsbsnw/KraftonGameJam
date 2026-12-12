@@ -14,12 +14,14 @@ var shake: Tween
 var game = Battle.new()
 var buttons = []
 var busy = false
+var hand_tween: Tween
 @onready var field = $Field
 
 func _ready():
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	for i in 5:
 		var button = get_node("Card"+str(i))
+		button.pivot_offset = button.size * 0.5
 		buttons.append(button)
 		button.mouse_entered.connect(show_preview.bind(i))
 		button.mouse_exited.connect(show_preview.bind(-1))
@@ -35,7 +37,9 @@ func _ready():
 	$Result/Title.add_theme_font_size_override("font_size",34)
 	$Result/Title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	field.game = game
-	update_hand()
+	update_hand(false)
+	get_window().mouse_exited.connect(show_preview.bind(-1))
+	$Result.z_index = 2
 
 func draw_result():
 	UI.wood($Result,Rect2(280,141,592,363))
@@ -59,15 +63,33 @@ func shake_frame(progress: float):
 	var direction = Vector2(sin(phase), cos(phase * 0.73))
 	$Camera2D.offset = direction.limit_length() * shake_strength * (1.0 - progress)
 
-func update_hand():
+func arrange_hand(animated = true):
+	if hand_tween:
+		hand_tween.kill()
+	if animated:
+		hand_tween = create_tween().set_parallel()
+		hand_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for i in game.hand.size():
+		var card = buttons[i]
+		var slot = i - (game.hand.size() - 1) * 0.5
+		var destination = Vector2(576 + slot * 130, 519 + slot * slot * 10)
+		card.fan_angle = deg_to_rad(slot * 6.0)
+		destination.x -= card.size.x * 0.5
+		if animated:
+			hand_tween.tween_property(card,"position",destination,0.21)
+		else:
+			card.position = destination
+
+func update_hand(animated = true):
 	for i in buttons.size():
 		var button = buttons[i]
 		button.visible = i<game.hand.size()
 		button.disabled = busy
 	$End.disabled = busy
+	arrange_hand(animated)
 	var index = -1
 	for i in game.hand.size():
-		if buttons[i].get_global_rect().has_point(get_global_mouse_position()):
+		if buttons[i].is_hovered():
 			index = i
 	show_preview(index)
 
@@ -89,24 +111,18 @@ func commit(index):
 	if busy or $Result.visible or index>=game.hand.size():
 		return
 	busy = true
-	var previous_enemy_hp = game.enemy
-	var previous_guard = game.guard
 	var move = game.play(index)
-	if move.attack:
-		field.react("attack", "hit" if game.enemy < previous_enemy_hp else "guard")
-	elif game.guard > previous_guard:
-		field.react("guard", "")
 	field.animate_track()
-	if game.enemy < previous_enemy_hp:
+	if move.attack:
+		field.react("attack", "hit")
 		shake_camera()
 	field.forecast = move
 	field.hover = false
-	field.waiting = move.ends
-	field.message = "BREAK! ×%d   받침점 이동 · 적 마력 감소"%move.breaks if move.breaks else ""
 	if move.attack>=15 or move.breaks:
 		field.meteor(1)
 	field.queue_redraw()
 	for button in buttons:
+		button.set_raised(false)
 		button.disabled = true
 	if index>=0:
 		buttons[index].hide()
@@ -115,14 +131,9 @@ func commit(index):
 		await get_tree().create_timer(0.78).timeout
 	if move.ends:
 		var broken = game.counter(move)
-		field.react("hit" if move.loss > 0 else "guard", "attack")
+		field.react("hit", "attack")
 		field.animate_track()
-		if move.loss > 0:
-			shake_camera()
-		field.waiting = false
-		field.message = "%s   ·   HP −%d"%[move.pattern[0],move.loss]
-		if broken:
-			field.message += "   BREAK!   시작 마력 −%d"%broken
+		shake_camera()
 		if move.hit>=15 or broken:
 			field.meteor(-1)
 		field.forecast = game.preview()
