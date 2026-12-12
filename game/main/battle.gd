@@ -17,6 +17,7 @@ const PATTERNS = [
 ]
 var hp = 100
 var enemy = 100
+var boss_active := false
 var pivot = 0
 var orb = -3
 var penalty = 0
@@ -78,12 +79,18 @@ func preview(index = -1):
 			attack += 3 * int(pivot == 3) + 2 * int(territory() <= 0.4)
 	var life = maxi(0, enemy - attack)
 	var broken = breaks(enemy,life)
+	var summons = not boss_active and enemy > 25 and life <= 25
+	var healing = 50 - life if summons else 0
+	life += healing
 	support = clampi(support + broken,-3,3)
 	var excess = maxi(0,ball - support)
 	var mana = maxi(1,(1 if support >= 2 else 2) + excess - penalty - broken)
 	var pattern = PATTERNS[mini(3,floori((mana-1)/2.0))]
 	var hit = pattern[1] + 3 * int(support <= -2)
+	if boss_active or summons:
+		hit = roundi(hit * 1.5)
 	return {
+		"healing":healing,
 		"orb":clampi(ball,-6,6), "pivot":support, "enemy":life,
 		"attack":attack, "excess":excess,
 		"breaks":broken, "mana":mana, "pattern":pattern, "hit":hit,
@@ -101,15 +108,21 @@ func play(index):
 	orb = move.orb
 	pivot = move.pivot
 	enemy = move.enemy
+	boss_active = boss_active or move.healing > 0
 	penalty += move.breaks
 	return move
 
-func counter(move):
-	var pattern = move.pattern
+func counter_result(move):
 	var remaining = maxi(0,hp-move.hit)
 	var broken = breaks(hp,remaining)
-	hp = remaining
-	pivot = clampi(pivot + pattern[2] - broken,-3,3)
+	return {"hp":remaining, "breaks":broken, "pivot":clampi(pivot + move.pattern[2] - broken,-3,3)}
+
+func counter(move):
+	var pattern = move.pattern
+	var result = counter_result(move)
+	var broken = result.breaks
+	hp = result.hp
+	pivot = result.pivot
 	penalty = 0
 	if hp:
 		turn += 1
