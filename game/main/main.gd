@@ -5,6 +5,8 @@ const UI = preload("res://game/main/tiny_ui.gd")
 @export_group("Boss Entrance")
 ## 등장 베기로 잃는 아군 현재 HP의 비율입니다. 0이면 연출만 재생합니다.
 @export_range(0.0, 100.0, 0.5, "suffix:%") var entrance_damage_percent := 10.0
+## 검기가 화면을 가르기 시작해 충격과 함께 닫힐 때까지의 시간.
+@export_range(0.1, 3.0, 0.01, "suffix:s") var screen_cut_duration := 0.60
 @export_group("Camera Shake")
 ## HP 피해 시 카메라의 최대 이동 거리. 0이면 흔들림을 끕니다.
 @export_range(0.0, 24.0, 0.5, "suffix:px") var shake_strength := 5.0
@@ -17,6 +19,8 @@ var shake: Tween
 var game = Battle.new()
 var buttons = []
 var busy = false
+var replay_requested := false
+var previewing := false
 var hand_tween: Tween
 @onready var field = $Field
 
@@ -111,15 +115,34 @@ func show_preview(index):
 		buttons[i].update_card(id, game.cost(id), game.played >= 3, i == index,
 			preview.attack, preview.pivot - game.pivot)
 
-func reveal_enemy_action(move):
+func reveal_action(move, index := -1):
 	var overlay = $EnemyAction
-	var card = $EnemyAction/Card
-	card.show_enemy_move(move, game.counter_result(move).pivot - game.pivot)
+	var player := index >= 0
+	var card = buttons[index] if player else $EnemyAction/Card
+	$EnemyAction/Card.visible = not player
 	card.pivot_offset = card.size * 0.5
-	var start = field.ENEMY_PORTRAIT.get_center() - card.pivot_offset
-	card.position = start
-	card.scale = Vector2.ONE * 0.08
-	card.rotation = deg_to_rad(14)
+	var start = card.position
+	var destination = field.ENEMY_PORTRAIT.get_center() - card.pivot_offset
+	if player:
+		if hand_tween:
+			hand_tween.kill()
+		# Transfer the paper's hover transform to its button without a jump.
+		var pose = card.visual_transform(card.lift)
+		card.set_raised(false)
+		if card.lift_tween:
+			card.lift_tween.kill()
+		card.lift = 0.0
+		card.fan_angle = 0.0
+		card.rotation = pose.get_rotation()
+		card.scale = pose.get_scale()
+		card.position += pose * card.pivot_offset - card.pivot_offset
+		card.z_index = 3
+		destination = Vector2(576, 230) - card.pivot_offset
+	else:
+		card.show_enemy_move(move, game.counter_result(move).pivot - game.pivot)
+		card.position = destination
+		card.scale = Vector2.ONE * 0.08
+		card.rotation = deg_to_rad(14)
 	overlay.modulate.a = 0.0
 	overlay.show()
 	var tween = create_tween()
@@ -127,22 +150,48 @@ func reveal_enemy_action(move):
 	tween.parallel().tween_property(card,"scale",Vector2.ONE * 1.6,0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(card,"rotation",0.0,0.24)
 	tween.parallel().tween_property(overlay,"modulate:a",1.0,0.12)
-	tween.tween_interval(1.0)
-	tween.tween_property(card,"position",start,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_interval(0.32 if player else 1.0)
+	tween.tween_property(card,"position",destination,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.parallel().tween_property(card,"scale",Vector2.ZERO,0.15)
 	tween.parallel().tween_property(overlay,"modulate:a",0.0,0.15)
 	await tween.finished
 	overlay.hide()
+	if player:
+		card.hide()
+		card.position = start
+		card.scale = Vector2.ONE
+		card.z_index = 0
 
-func play_boss_entrance():
+func _unhandled_input(event: InputEvent):
+	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
+		preview_boss()
+
+func preview_boss():
+	if previewing:
+		replay_requested = true
+		return
+	if busy or $Result.visible:
+		return
+	previewing = true
+	busy = true
+	field.hover = false
+	replay_requested = true
+	while replay_requested:
+		replay_requested = false
+		await play_boss_entrance(true)
+	previewing = false
+	busy = false
+	update_hand(false)
+
+func play_boss_entrance(preview := false):
 	var visible_cards := buttons.filter(func(button): return button.visible)
 	for button in buttons:
 		button.hide()
 	$End.hide()
-	field.summon_boss()
+	field.summon_boss(screen_cut_duration)
 	await field.entrance_hit
-	var damage = game.resolve_entrance()
-	if damage > 0:
+	var show_impact = true if preview else game.resolve_entrance() > 0
+	if show_impact:
 		field.react("hit", "idle")
 		shake_camera()
 	await field.entrance_finished
@@ -154,28 +203,29 @@ func commit(index):
 	if busy or $Result.visible or index>=game.hand.size():
 		return
 	busy = true
+	field.hover = false
+	$End.disabled = true
+	for button in buttons:
+		button.disabled = true
+	if index >= 0:
+		await reveal_action(game.preview(index), index)
 	var move = game.play(index)
 	field.animate_track()
 	if move.attack:
 		field.react("attack", "hit")
 		shake_camera()
 	field.forecast = move
-	field.hover = false
 	if not move.healing and (move.attack>=15 or move.breaks):
 		field.meteor(1)
 	field.queue_redraw()
 	for button in buttons:
 		button.set_raised(false)
-		button.disabled = true
-	if index>=0:
-		buttons[index].hide()
-	$End.disabled = true
 	if move.healing:
 		await play_boss_entrance()
 	elif move.ends or not game.enemy:
 		await get_tree().create_timer(0.78).timeout
 	if move.ends and game.hp > 0:
-		await reveal_enemy_action(move)
+		await reveal_action(move)
 		var broken = game.counter(move)
 		field.react("hit", "attack")
 		field.animate_track()

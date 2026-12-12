@@ -71,21 +71,25 @@ const Entrance = preload("res://game/main/boss_entrance.gd")
 signal entrance_hit
 signal entrance_finished
 var intro: Entrance
+var screen_cut := ColorRect.new()
 
-func summon_boss():
-	intro = Entrance.new(lerpf(100,1052,game.territory()))
+func summon_boss(duration: float):
+	intro = Entrance.new(lerpf(100,1052,game.territory()), duration)
 	$BossView.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	queue_redraw()
 
 func _advance_intro(delta: float):
 	var previous := intro.age
 	intro.age += delta
-	if previous < Entrance.HIT and intro.age >= Entrance.HIT:
+	if previous < intro.hit_time and intro.age >= intro.hit_time:
 		entrance_hit.emit()
 	intro.frame_field(self)
+	intro.update_cut(self, screen_cut)
 	queue_redraw()
-	if intro.age >= Entrance.END:
+	if intro.age >= intro.end_time:
 		intro = null
+		if not game.boss_active:
+			$BossView.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		transform = Transform2D.IDENTITY
 		entrance_finished.emit()
 
@@ -103,6 +107,12 @@ func animate_track():
 
 func _ready():
 	font = get_parent().get_theme_default_font()
+	screen_cut.hide()
+	screen_cut.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_cut.size = Vector2(1152, 648)
+	screen_cut.material = ShaderMaterial.new()
+	screen_cut.material.shader = preload("res://game/main/screen_cut.gdshader")
+	add_child(screen_cut)
 
 func react(player: String, empire: String):
 	motions = [player, empire]
@@ -116,7 +126,7 @@ func _process(delta):
 	if intro:
 		delta *= intro.motion_speed()
 	var goal = lerpf(100,1052,game.territory())
-	if game.boss_active and game.enemy > 0:
+	if (intro or game.boss_active) and game.enemy > 0:
 		var swing = 1.0-action_left/ACTION_TIME if motions[1]=="attack" and action_left>0 else 0.0
 		if intro:
 			swing = intro.swing()
@@ -161,17 +171,19 @@ func txt(x,y,width,value,color=WHITE,px=15,alignment=HORIZONTAL_ALIGNMENT_CENTER
 func box(x,y,w,h,color):
 	draw_rect(Rect2(x,y,w,h),color)
 
-func role_for(index: int, count: int) -> Role:
-	# Each file extends from the front line towards its castle, three sprites per rank.
+var formation_seed := RandomNumberGenerator.new().randi()
+var arrows: Array[Vector2] = []
+
+func role_for(index: int) -> Role:
 	if index < 3:
 		return Role.SWORD
-	if index + 3 >= count:
+	if index >= 6:
 		return Role.BOW
 	return Role.SPEAR
 
-func soldier(pos: Vector2, side: int, index: int, count: int):
+func soldier(pos: Vector2, side: int, index: int):
 	var team = 0 if side < 0 else 1
-	var role = role_for(index, count)
+	var role = role_for(index)
 	var motion = motions[team]
 	var progress = 1.0 - action_left / ACTION_TIME
 	var phase = elapsed * 9.0 + index * 1.7
@@ -179,20 +191,16 @@ func soldier(pos: Vector2, side: int, index: int, count: int):
 	var angle = 0.0
 	var tint = Color.WHITE
 	if intro and side > 0:
-		if intro.age < 0.8 or intro.age > Entrance.RETURN:
+		if intro.age < 0.8 or intro.age > intro.return_time:
 			sheet = MOVING[role][team]
 	elif intro and side < 0 and intro.age >= 0.46:
 		sheet = STANDING[role][team]
-		if intro.age >= Entrance.HIT and action_left > 0 and motion == "hit":
+		if intro.age >= intro.hit_time and action_left > 0 and motion == "hit":
 			sheet = HIT_POSES[role][team]
 			phase = progress * sheet.get_width() / sheet.get_height()
 			pos.x -= 18.0 * sin(PI * sqrt(progress))
 			if progress < 0.24:
 				tint = Color(1.8, 0.82, 0.82)
-	elif index < 3 and game.hp > 0 and game.enemy > 0:
-		sheet = ATTACK[team]
-		phase = elapsed * 6.0 + index * 1.3 + team * 2.0
-		pos.x -= side * (2.0 + 4.0 * sin(phase * PI / 2.0))
 	elif action_left > 0 and motion == "attack":
 		sheet = STRIKING[role][team]
 		phase = progress * sheet.get_width() / sheet.get_height()
@@ -203,6 +211,35 @@ func soldier(pos: Vector2, side: int, index: int, count: int):
 	elif advancing:
 		sheet = MOVING[role][team]
 		phase *= 1.6
+	elif not intro and game.hp > 0 and game.enemy > 0:
+		# Paired fighters share a beat. Only presentation uses this seed.
+		var beat := elapsed / (0.89 + 0.12 * index) + index * 0.43
+		var rhythm := hash(Vector3i(formation_seed, index, floori(beat)))
+		var u := fposmod(beat, 1.0) / (0.60 + 0.04 * (rhythm % 8))
+		if role == Role.SWORD and u < 1.0:
+			if team == (rhythm >> 4 & 1):
+				sheet = ATTACK[team]
+				phase = u * 4
+				pos.x -= side * sin(PI * u) * 11
+			else:
+				sheet = GUARD[team]
+				phase = u * 6
+				pos.x += side * sin(PI * u) * 5
+		elif role == Role.SPEAR:
+			var thrust := fposmod(beat + team * 0.51, 1.0) / 0.55
+			if thrust < 1.0:
+				sheet = LANCER_RIGHT_ATTACK[team]
+				phase = thrust * 3
+				pos.x -= side * sin(PI * thrust) * 29
+		elif role == Role.BOW:
+			var shot := fposmod(beat + team * 0.37, 1.0) * (0.89 + 0.12 * index)
+			if shot < 0.96:
+				sheet = ARCHER_SHOOT[team]
+				phase = shot / 0.12
+			if shot >= 0.60 and shot < 1.30:
+				var start := pos + Vector2(-side * 22, -31)
+				var end := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
+				arrows.append_array([start, end, Vector2((shot - 0.60) / 0.70, 48 + rhythm % 32)])
 	if not intro and action_left > 0 and motion == "hit" and index < 9:
 		var recoil = clampf((progress - 0.34) * 2.0, 0, 1)
 		pos.x += side * sin(recoil * PI) * 10
@@ -247,28 +284,52 @@ func draw_castle(team: int):
 		Ruins.draw_effects(self, previous_stage[team], stage, age)
 	draw_set_transform(Vector2.ZERO)
 
+func draw_volley():
+	for i in range(0, arrows.size(), 3):
+		var start := arrows[i]
+		var end := arrows[i+1]
+		var t := arrows[i+2].x
+		var height := arrows[i+2].y
+		var tip := start.lerp(end,t) + Vector2.UP * (4.0 * height * t * (1.0-t))
+		var direction := (end - start + Vector2(0, 4.0 * height * (2.0*t-1.0))).normalized()
+		draw_set_transform(tip.round(),direction.angle())
+		draw_line(Vector2(-30,0),Vector2.ZERO,Color(1,0.91,0.58,0.46),2)
+		draw_line(Vector2(-17,0),Vector2.ZERO,DARK,3)
+		draw_line(Vector2(-14,0),Vector2.ZERO,GOLD,1)
+		draw_colored_polygon(PackedVector2Array([Vector2(-5,-3),Vector2(2,0),Vector2(-5,3)]),WHITE)
+	draw_set_transform(Vector2.ZERO)
+
 func battlefield():
+	arrows.clear()
 	draw_castle(0)
 	draw_castle(1)
 	for side in [-1,1]:
 		var life = game.hp if side<0 else game.enemy
 		var count = ceili(life*0.12)
 		var span = boundary-100 if side<0 else 1052-boundary
-		var spacing = clampf((span-124) / maxf(1,ceilf(count/3.0)-1), 32, 105)
+		var depth := clampf(span - 129, 125, 338)
 		for row in 3:
 			if side == 1 and game.boss_active and row == 1:
 				continue
 			for i in range(row,count,3):
-				var offset = 26.0
-				if i >= 3:
-					offset = 29 + (floori(i/3.0) + 0.16*(row%2)) * spacing
-				if side == 1 and game.boss_active and i>=3:
-					offset = minf(216,1078-boundary)
-				var pos := Vector2(boundary+side*offset,189+row*68)
+				var seed_value := hash(Vector3i(formation_seed,side,i))
+				var offset := 27.0 + seed_value % 9 - 4
+				var y := 181.0 + row * 67 + hash(Vector2i(formation_seed,row)) % 13 - 6
+				if i >= 6:
+					offset = depth * (0.61 if i < 9 else 0.94) + seed_value % 49 - 24
+					y += (14 if i < 9 else -9) + (seed_value >> 8) % 19 - 9
+				elif i >= 3:
+					offset = 83.0 + seed_value % 17 - 8
+					y += 19 + (seed_value >> 8) % 9
+				else:
+					y += (seed_value >> 8) % 13 - 6
+				var pos := Vector2(boundary+side*offset,y)
 				if intro and side > 0:
-					pos += Vector2(32, (row - 1) * 32) * intro.clear_path()
-				soldier(pos,side,i,count)
-	if game.boss_active and game.enemy > 0:
+					var lane := row - 1 if row != 1 else (1 if i % 2 else -1)
+					pos += Vector2(32, lane * (76 if row == 1 else 32)) * intro.clear_path()
+				soldier(pos,side,i)
+	draw_volley()
+	if (intro or game.boss_active) and game.enemy > 0:
 		draw_boss()
 	if impact>0:
 		var pos = strike+Vector2(360*target,-650)*maxf(0,impact-0.48)
@@ -288,7 +349,7 @@ func draw_boss():
 	var tilt := 0.0
 	if intro:
 		intro.draw_dust(self)
-		pos = intro.boss_position().lerp(pos, smoothstep(Entrance.RETURN, Entrance.END, intro.age))
+		pos = intro.boss_position().lerp(pos, smoothstep(intro.return_time, intro.end_time, intro.age))
 		tilt = intro.rear() * 0.32
 	draw_set_transform(pos, 0, Vector2(1, 0.14))
 	draw_circle(Vector2.ZERO, 58, Color(0.10,0.09,0.2,0.36))
@@ -363,6 +424,28 @@ func _draw_hp_impact(x: float, side: int, life: int) -> void:
 func point(n):
 	return Vector2(576+61*n,394+(n-shown_pivot)*(shown_orb-shown_pivot)*0.48)
 
+func mana_counter(x: int, amount: int, empire: bool):
+	var tint := RED if empire else BLUE
+	var deep := Color("aa304c") if empire else Color("225ca6")
+	var shine := Color("ffdb8e") if empire else Color("91fff5")
+	draw_set_transform(Vector2(x,391))
+	# Faceted mana crystal with a gold rim and a stepped pixel silhouette.
+	for layer in 4:
+		var r := 21 - layer * 2
+		var color: Color = [DARK, GOLD, DARK, deep][layer]
+		for y in range(-r,r,2):
+			var w := 2 + 2 * floori((r - abs(y + 1)) * 0.42)
+			box(-w,y,w*2,2,color)
+	for y in range(-12,12,2):
+		var w := 2 + 2 * floori((12 - abs(y + 1)) * 0.42)
+		box(-w,y,w,2,shine if y < 0 else tint)
+		if y < 0:
+			box(0,y,w,2,tint)
+	box(-5,-6,4,4,WHITE)
+	box(-2,-9,3,3,WHITE)
+	txt(23,11,42,str(amount),tint,32)
+	draw_set_transform(Vector2.ZERO)
+
 func track():
 	var axis = point(6) - point(-6)
 	draw_set_transform(point(-6),axis.angle())
@@ -389,12 +472,8 @@ func track():
 	pivot_marker.draw(self, point(shown_pivot) + FOOT, motion_time)
 	orb_marker.draw(self, point(shown_orb), motion_time)
 	var distance = roundi(shown_orb - shown_pivot)
-	UI.ribbon(self,Rect2(11,353,164,32),0)
-	UI.ribbon(self,Rect2(977,353,164,32),2)
-	txt(8,375,169,"왕국 잔여 마력",WHITE,14)
-	txt(8,410,169,str(maxi(0,-distance)),WHITE,24)
-	txt(975,375,169,"제국 초과 마력",WHITE,14)
-	txt(975,410,169,str(maxi(0,distance)),WHITE,24)
+	mana_counter(71,maxi(0,-distance),false)
+	mana_counter(1037,maxi(0,distance),true)
 
 func _draw():
 	if not game:

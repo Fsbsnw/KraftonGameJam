@@ -17,6 +17,11 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if OS.is_debug_build() and event is InputEventKey and event.is_pressed() and not event.echo and event.keycode == KEY_F1:
+		var tree := get_tree()
+		tree.scene_changed.connect(func(): tree.current_scene.preview_boss(), CONNECT_ONE_SHOT)
+		_start_game()
+		return
 	if event.is_action_pressed("ui_cancel") and $Options.visible:
 		$Settings.button_pressed = false
 		$Settings.grab_focus()

@@ -5,25 +5,30 @@ const RIDE := 0.55
 const STOP := 1.62
 const WINDUP := 1.88
 const SLASH := 2.70
-const HIT := SLASH + 0.42
+const CUT_START := SLASH - 0.06
 const HOLD := 0.10
-const RETURN := HIT + 0.60
-const END := RETURN + 0.57
+
+var hit_time: float
+var return_time: float
+var end_time: float
 
 var age := 0.0
 var front: float
 
 
-func _init(front_line: float):
+func _init(front_line: float, cut_duration: float):
+	hit_time = CUT_START + maxf(0.1, cut_duration)
+	return_time = hit_time + 0.60
+	end_time = return_time + 0.57
 	front = front_line
 
 
 func framing() -> float:
-	return smoothstep(0.0, 0.56, age) * (1.0 - smoothstep(RETURN, END, age))
+	return smoothstep(0.0, 0.56, age) * (1.0 - smoothstep(return_time, end_time, age))
 
 
 func clear_path() -> float:
-	return smoothstep(0.12, 0.79, age) * (1.0 - smoothstep(RETURN, END, age))
+	return smoothstep(0.12, 0.79, age) * (1.0 - smoothstep(return_time, end_time, age))
 
 
 func ride_progress() -> float:
@@ -33,7 +38,7 @@ func ride_progress() -> float:
 
 func boss_position() -> Vector2:
 	var x := lerpf(1350.0, front + 106.0, ride_progress())
-	var lunge := smoothstep(SLASH - 0.18, SLASH, age) - smoothstep(HIT + HOLD, RETURN, age)
+	var lunge := smoothstep(SLASH - 0.18, SLASH, age) - smoothstep(hit_time + HOLD, return_time, age)
 	return Vector2(x - 28.0 * lunge, 286.0).round()
 
 
@@ -43,23 +48,23 @@ func rear() -> float:
 
 func motion_speed() -> float:
 	# Slow only battlefield animation. The cut and impact cues use real time.
-	if age >= HIT:
-		return smoothstep(HIT + HOLD, HIT + 0.22, age)
+	if age >= hit_time:
+		return smoothstep(hit_time + HOLD, hit_time + 0.22, age)
 	return lerpf(1.0, 0.12, smoothstep(STOP, WINDUP + 0.18, age))
 
 
 func swing() -> float:
 	if age < SLASH:
 		return 0.30 * smoothstep(WINDUP, SLASH - 0.14, age) + 0.30 * smoothstep(SLASH - 0.14, SLASH, age)
-	return 0.60 + 0.13 * smoothstep(SLASH, HIT, age) + 0.27 * smoothstep(HIT + HOLD, RETURN, age)
+	return 0.60 + 0.13 * smoothstep(SLASH, hit_time, age) + 0.27 * smoothstep(hit_time + HOLD, return_time, age)
 
 
 func frame_field(field: Node2D) -> void:
 	# Only the battlefield is transformed. Screen controls and camera shake stay independent.
 	var weight := framing()
-	var zoom := 1.0 + weight * (0.56 + 0.40 * smoothstep(1.15, HIT, age))
-	if age >= HIT:
-		zoom += 0.11 * (1.0 - smoothstep(HIT, HIT + 0.26, age))
+	var zoom := 1.0 + weight * (0.56 + 0.40 * smoothstep(1.15, hit_time, age))
+	if age >= hit_time:
+		zoom += 0.11 * (1.0 - smoothstep(hit_time, hit_time + 0.26, age))
 	var look := lerpf(888.0, front + 39.0, smoothstep(RIDE, STOP + 0.18, age))
 	var focus := Vector2(576, 324).lerp(Vector2(look, 215), weight)
 	var offset := Vector2(576, 324) - focus * zoom
@@ -81,14 +86,21 @@ func draw_dust(canvas: Node2D) -> void:
 			Rect2(floori(t * 8) * 64, 0, 64, 64), Color(1, 0.88, 0.63, 0.85))
 
 
+func update_cut(field: Node2D, overlay: ColorRect) -> void:
+	overlay.visible = age >= CUT_START and age < hit_time
+	if not overlay.visible:
+		return
+	# Cancel battlefield zoom while keeping the seam on the sword trail.
+	overlay.scale = Vector2.ONE / field.scale
+	overlay.position = -field.position * overlay.scale
+	var center := field.transform * Vector2(front - 30.0, 237)
+	overlay.material.set_shader_parameter("origin", center)
+	overlay.material.set_shader_parameter("progress", inverse_lerp(CUT_START, hit_time, age))
+
+
 func draw_impact(canvas: Node2D) -> void:
 	var center := Vector2(front - 30.0, 237)
-	if age >= SLASH - 0.06 and age < HIT:
-		var cut := smoothstep(SLASH - 0.06, SLASH + 0.06, age)
-		var fade := 1.0 - 0.75 * smoothstep(SLASH, HIT, age)
-		canvas.draw_line(center + Vector2(79, -13), center + Vector2(79, -13).lerp(Vector2(-124, 22), cut),
-			Color(1, 0.93, 0.71, fade), 2)
-	var t := (age - HIT) / 0.39
+	var t := (age - hit_time) / 0.39
 	if t < 0.0 or t >= 1.0:
 		return
 	for i in 15:
@@ -104,7 +116,7 @@ func draw_impact(canvas: Node2D) -> void:
 
 func draw_bars(canvas: Node2D) -> void:
 	canvas.draw_set_transform_matrix(canvas.transform.affine_inverse())
-	var height := roundf(84 * smoothstep(0.0, 0.34, age) * (1.0 - smoothstep(RETURN, END, age)))
+	var height := roundf(84 * smoothstep(0.0, 0.34, age) * (1.0 - smoothstep(return_time, end_time, age)))
 	canvas.draw_rect(Rect2(-32, -32, 1216, height + 32), Color.BLACK)
 	canvas.draw_rect(Rect2(-32, 648 - height, 1216, height + 32), Color.BLACK)
 	canvas.draw_set_transform(Vector2.ZERO)
