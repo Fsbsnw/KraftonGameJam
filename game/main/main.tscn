@@ -4,13 +4,10 @@
 [ext_resource type="Script" uid="uid://bahrqadbhy4ue" path="res://game/main/field.gd" id="2"]
 [ext_resource type="Script" uid="uid://bftxlo4yoelvp" path="res://game/main/card.gd" id="3"]
 
-[sub_resource type="SystemFont" id="font"]
-font_names = PackedStringArray("Malgun Gothic", "Noto Sans CJK KR", "Arial")
-font_weight = 600
-subpixel_positioning = 0
+[ext_resource type="FontFile" path="res://assets/fonts/DungGeunMo.ttf" id="font"]
 
 [sub_resource type="Theme" id="theme"]
-default_font = SubResource("font")
+default_font = ExtResource("font")
 default_font_size = 16
 
 [node name="Main" type="Control" unique_id=1395485567]

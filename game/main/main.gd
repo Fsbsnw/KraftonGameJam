@@ -1,6 +1,7 @@
 extends Control
 
 const Battle = preload("res://game/main/battle.gd")
+const UI = preload("res://game/main/tiny_ui.gd")
 @export_group("Camera Shake")
 ## HP 피해 시 카메라의 최대 이동 거리. 0이면 흔들림을 끕니다.
 @export_range(0.0, 24.0, 0.5, "suffix:px") var shake_strength := 5.0
@@ -16,6 +17,7 @@ var busy = false
 @onready var field = $Field
 
 func _ready():
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	for i in 5:
 		var button = get_node("Card"+str(i))
 		buttons.append(button)
@@ -25,22 +27,20 @@ func _ready():
 	$End.pressed.connect(commit.bind(-1))
 	$End.mouse_entered.connect(show_preview.bind(-1))
 	$Result/Retry.pressed.connect(restart)
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color("f3c675")
-	style.set_corner_radius_all(8)
-	for button in [$End,$Result/Retry]:
-		for state in ["normal","hover","pressed"]:
-			var skin = style.duplicate()
-			if state=="hover":
-				skin.bg_color = Color("ffdf9c")
-			if state=="pressed":
-				skin.bg_color = Color("d2a355")
-			button.add_theme_stylebox_override(state,skin)
-			if state != "normal":
-				button.add_theme_color_override("font_"+state+"_color",Color("132033"))
-		button.add_theme_color_override("font_color",Color("132033"))
+	UI.style_button($End)
+	UI.style_button($Result/Retry)
+	$Result.draw.connect(draw_result)
+	$Result/Detail.add_theme_color_override("font_color",UI.INK)
+	$Result/Title.add_theme_color_override("font_color",Color.WHITE)
+	$Result/Title.add_theme_font_size_override("font_size",34)
+	$Result/Title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	field.game = game
 	update_hand()
+
+func draw_result():
+	UI.wood($Result,Rect2(280,141,592,363))
+	UI.paper($Result,Rect2(308,169,536,299))
+	UI.ribbon($Result,Rect2(327,176,498,96),0 if game.hp else 2)
 
 func restart():
 	get_tree().reload_current_scene()
@@ -90,7 +90,12 @@ func commit(index):
 		return
 	busy = true
 	var previous_enemy_hp = game.enemy
+	var previous_guard = game.guard
 	var move = game.play(index)
+	if move.attack:
+		field.react("attack", "hit" if game.enemy < previous_enemy_hp else "guard")
+	elif game.guard > previous_guard:
+		field.react("guard", "")
 	field.animate_track()
 	if game.enemy < previous_enemy_hp:
 		shake_camera()
@@ -110,6 +115,7 @@ func commit(index):
 		await get_tree().create_timer(0.78).timeout
 	if move.ends:
 		var broken = game.counter(move)
+		field.react("hit" if move.loss > 0 else "guard", "attack")
 		field.animate_track()
 		if move.loss > 0:
 			shake_camera()
