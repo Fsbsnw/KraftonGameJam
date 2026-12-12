@@ -18,8 +18,6 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if OS.is_debug_build() and event is InputEventKey and event.is_pressed() and not event.echo and event.keycode == KEY_F1:
-		var tree := get_tree()
-		tree.scene_changed.connect(func(): tree.current_scene.preview_boss(), CONNECT_ONE_SHOT)
 		_start_game(true)
 		return
 	if event.is_action_pressed("ui_cancel") and $Options.visible:
@@ -33,6 +31,9 @@ func _set_fullscreen(enabled: bool) -> void:
 
 func _start_game(debug_preview := false) -> void:
 	var tree := get_tree()
-	if not debug_preview:
-		tree.scene_changed.connect(func(): tree.current_scene.guide.open_first_time(), CONNECT_ONE_SHOT)
+	tree.scene_changed.connect(func():
+		var battle = tree.current_scene
+		var action: Callable = battle.preview_boss if debug_preview else battle.guide.open
+		battle.deal_finished.connect(action, CONNECT_ONE_SHOT)
+	, CONNECT_ONE_SHOT)
 	tree.change_scene_to_file("res://game/main/main.tscn")

@@ -20,9 +20,14 @@ const ICONS = [
 	preload("res://assets/art/cards/14.png"),
 	preload("res://assets/art/cards/15.png")
 ]
-const RIBBON_ROWS = [0,1,6,4]
-const RIBBON_WIDTH = 164
-const TAIL = 13
+const ATLAS = preload("res://assets/art/card_ui/atlas.png")
+enum Badge { MANA, FATIGUE, ATTACK, DEFENSE, MAGIC, BUFF }
+var badge := Badge.ATTACK
+var face_down := false:
+	set(value):
+		if face_down != value:
+			face_down = value
+			queue_redraw()
 var title := ""
 var grade := ""
 var lines: Array = []
@@ -32,7 +37,11 @@ var price := 0
 var tired := false
 var playable := true
 var raised := false
-var fan_angle := 0.0
+var fan_angle := 0.0:
+	set(value):
+		fan_angle = value
+		queue_redraw()
+var compact := false
 var lift := 0.0:
 	set(value):
 		lift = value
@@ -40,7 +49,8 @@ var lift := 0.0:
 var lift_tween: Tween
 
 func _ready():
-	size.x = RIBBON_WIDTH - 2 * TAIL
+	size.x = 138
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 
 func update_card(id: int, amount: int, fatigue: bool, hovered: bool, valid: bool):
 	var data = Battle.CARDS[id]
@@ -51,8 +61,13 @@ func update_card(id: int, amount: int, fatigue: bool, hovered: bool, valid: bool
 	lines = data[4]
 	playable = valid
 	grade = Battle.GRADES[Battle.grade(id)]
-	row = RIBBON_ROWS[Battle.grade(id)]
-	accessibility_name = title + "  " + " ".join(lines)
+	row = Battle.grade(id)
+	match id:
+		Battle.Card.RECRUIT, Battle.Card.RALLY: badge = Badge.DEFENSE
+		Battle.Card.LEVY, Battle.Card.OATH, Battle.Card.LORD: badge = Badge.BUFF
+		Battle.Card.METEOR, Battle.Card.LOCK, Battle.Card.REVERSAL: badge = Badge.MAGIC
+		_: badge = Badge.ATTACK
+	accessibility_name = grade + " " + title + "  " + " ".join(lines)
 	set_raised(hovered)
 	queue_redraw()
 
@@ -63,6 +78,7 @@ func show_enemy_move(move, pivot_change):
 	tired = true
 	icon_index = [0,15,2,12][move.tier]
 	row = 2
+	badge = Badge.MAGIC if move.tier == 3 else Badge.ATTACK
 	lines = ["피해 %d" % move.hit]
 	if pivot_change:
 		lines.append("과반선 %d" % pivot_change)
@@ -97,24 +113,32 @@ func _has_point(point: Vector2) -> bool:
 		return true
 	return raised and bounds.has_point(visual_transform(lift).affine_inverse() * point)
 
-func text_at(y,content,ink,px):
-	draw_string(get_theme_default_font(),Vector2(0,y),content,HORIZONTAL_ALIGNMENT_CENTER,size.x,px,ink)
+func label_at(y, content, ink, px, x = 0, width = 138, outline = 0):
+	var font = get_theme_default_font()
+	if outline:
+		draw_string_outline(font, Vector2(x,y),content,HORIZONTAL_ALIGNMENT_CENTER,width,px,outline,UI.INK)
+	draw_string(font,Vector2(x,y),content,HORIZONTAL_ALIGNMENT_CENTER,width,px,ink)
+
+func draw_badge(kind, rect):
+	draw_texture_rect_region(ATLAS,rect,Rect2(104 * kind + 4,408,96,96))
 
 func _draw():
 	if title.is_empty():
 		return
 	draw_set_transform_matrix(visual_transform(lift))
-	var rect = Rect2(Vector2.ZERO,size)
-	draw_rect(Rect2(4,5,size.x-6,size.y-2),Color(0.1,0.04,0.07,0.55))
-	if raised:
-		draw_rect(rect.grow(2),Color("ffce68") if playable else Color("e2463a"))
-	UI.paper(self,rect,Color.WHITE if playable else Color("d7b0a4"))
-	draw_texture_rect(UI.RED if tired else UI.BLUE,Rect2(8,7,35,35),false)
-	draw_string(get_theme_default_font(),Vector2(8,30),str(price),HORIZONTAL_ALIGNMENT_CENTER,35,18,Color.WHITE)
-	draw_string(get_theme_default_font(),Vector2(43,28),grade if playable else "체력 부족",HORIZONTAL_ALIGNMENT_RIGHT,size.x-54,13,UI.INK)
-	draw_texture_rect(ICONS[icon_index],Rect2(size.x/2-30,29,60,60),false)
-	UI.ribbon(self,Rect2(-TAIL,87,RIBBON_WIDTH,36),row)
-	text_at(113,title,UI.INK,16)
-	text_at(111,title,Color("fffbe4"),16)
+	var bounds = Rect2(-11,-6,160,200)
+	var source = Rect2(320 * (4 if face_down else row),0,320,400)
+	draw_texture_rect_region(ATLAS, bounds, source, Color.WHITE if playable or face_down else Color("e3aaa2"))
+	if face_down:
+		return
+	draw_badge(Badge.FATIGUE if tired else Badge.MANA,Rect2(-4,-5,39,39))
+	draw_badge(badge,Rect2(107,-3,33,33))
+	draw_texture_rect(ICONS[icon_index],Rect2(39,24,60,60),false)
+	label_at(21,str(price),Color.WHITE,18,-4,39,3)
+	var tucked := compact and not raised and z_index == 0
+	label_at(103,title,Color("fffbe4"),14 if tucked else 16,-16 if tucked else 0,138,3)
+	var ink = UI.INK if row < 2 else Color("fff2d2")
 	for i in lines.size():
-		text_at(155 - (lines.size()-1)*9 + i*18,lines[i],UI.INK,14 if lines.size()>1 else 17)
+		label_at(137 - (lines.size()-1)*7 + i*14,lines[i],ink,13 if lines.size()>1 else 16)
+	if not playable:
+		label_at(61,"체력 부족",Color("ffdddd"),15,0,138,5)

@@ -25,6 +25,13 @@ const UI = preload("res://game/main/tiny_ui.gd")
 ## 초당 흔들림 횟수.
 @export_range(1.0, 40.0, 1.0, "suffix:Hz") var shake_frequency := 19.0
 
+signal deal_finished
+const CardView = preload("res://game/main/card.gd")
+const DECK_CENTER := Vector2(106,553)
+const DECK_SCALE := 0.62
+const REFLOW_DURATION := 0.30
+var pile := Control.new()
+var pending_draws := 0
 var shake: Tween
 var game = Battle.new()
 var buttons = []
@@ -50,7 +57,11 @@ func _ready():
 	$Result/Title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	field.game = game
 	add_child(guide)
-	update_hand(false)
+	pile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pile.position = DECK_CENTER
+	pile.draw.connect(draw_pile)
+	add_child(pile)
+	deal_hand(0)
 	get_window().mouse_exited.connect(show_preview.bind(-1))
 	$Result.z_index = 2
 
@@ -92,24 +103,78 @@ func ensure_slots():
 		button.mouse_exited.connect(show_preview.bind(-1))
 		button.pressed.connect(commit.bind(i))
 
-func arrange_hand(animated = true):
+func draw_pile():
+	var count: int = game.deck.size() + pending_draws
+	var rect := Rect2(Vector2(-80,-100)*DECK_SCALE,Vector2(160,200)*DECK_SCALE)
+	if count == 0:
+		pile.draw_texture_rect_region(CardView.ATLAS,rect,Rect2(1280,0,320,400),Color(0.42,0.46,0.55,0.65))
+	for i in range(mini(3,count-1),-1,-1):
+		var layer := Rect2(rect.position + Vector2(-2,3)*i,rect.size)
+		pile.draw_texture_rect_region(CardView.ATLAS,layer,Rect2(1280,0,320,400))
+	pile.draw_circle(Vector2(34,47),17,UI.INK)
+	pile.draw_circle(Vector2(34,47),15,Color("efbc61"))
+	pile.draw_circle(Vector2(34,47),13,Color("2c3e52"))
+	pile.draw_string(get_theme_default_font(),Vector2(17,53),str(count),HORIZONTAL_ALIGNMENT_CENTER,34,17,Color.WHITE)
+
+func deal_hand(first: int):
+	busy = true
+	pending_draws = game.hand.size() - first
+	update_hand(first > 0, first)
+	var deal := create_tween().set_parallel()
+	for i in range(first, game.hand.size()):
+		var card = buttons[i]
+		var target: Vector2 = card.position
+		card.face_down = true
+		card.z_index = 2
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		deal_frame(0.0,card,target)
+		var delay := (i-first)*0.075
+		deal.tween_callback(take_from_pile).set_delay(delay)
+		deal.tween_method(deal_frame.bind(card,target),0.0,1.0,0.48).set_delay(delay)
+	await deal.finished
+	for i in range(first, game.hand.size()):
+		buttons[i].z_index = 0
+		buttons[i].mouse_filter = Control.MOUSE_FILTER_STOP
+	busy = false
+	update_hand(false)
+	deal_finished.emit()
+
+func take_from_pile():
+	pending_draws -= 1
+	pile.queue_redraw()
+
+func deal_frame(t: float, card, target: Vector2):
+	var start: Vector2 = DECK_CENTER - card.pivot_offset
+	var travel := 1.0 - pow(1.0-t,2)
+	card.position = start.lerp(target,travel) - Vector2(0,112*sin(PI*t))
+	card.rotation = lerpf(-card.fan_angle,0.0,travel) - 0.14*sin(PI*t)
+	var flip := smoothstep(0.22,0.82,t)
+	card.face_down = flip < 0.5
+	var zoom := lerpf(DECK_SCALE,1.0,travel) + 0.10*sin(PI*t)
+	card.scale = Vector2(maxf(0.01,absf(cos(PI*flip))),1.0)*zoom
+
+func arrange_hand(animated = true, first_draw = -1):
 	if hand_tween:
 		hand_tween.kill()
 	if animated:
 		hand_tween = create_tween().set_parallel()
-		hand_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		hand_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	for i in game.hand.size():
 		var card = buttons[i]
-		var slot = (i - (game.hand.size() - 1) * 0.5) * minf(1.0,4.2/maxi(1,game.hand.size()-1))
-		var destination = Vector2(576 + slot * 130, 519 + slot * slot * 10)
-		card.fan_angle = deg_to_rad(slot * 6.0)
+		var slot = (i - (game.hand.size() - 1) * 0.5) * minf(1.0,4.52/maxi(1,game.hand.size()-1))
+		var destination = Vector2(576 + slot * 130, 499 + slot * slot * 4)
+		var angle := deg_to_rad(slot * 6.0)
+		card.compact = game.hand.size() > 5 and i < game.hand.size()-1
 		destination.x -= card.size.x * 0.5
-		if animated:
-			hand_tween.tween_property(card,"position",destination,0.21)
+		if animated and (first_draw < 0 or i < first_draw):
+			hand_tween.tween_property(card,"position",destination,REFLOW_DURATION)
+			hand_tween.tween_property(card,"fan_angle",angle,REFLOW_DURATION)
 		else:
 			card.position = destination
+			card.fan_angle = angle
 
-func update_hand(animated = true):
+func update_hand(animated = true, first_draw = -1):
+	pile.queue_redraw()
 	ensure_slots()
 	for i in buttons.size():
 		var button = buttons[i]
@@ -119,7 +184,7 @@ func update_hand(animated = true):
 			var id = game.hand[i]
 			button.update_card(id, game.cost(id), game.played >= 3, false, game.can_play(i))
 	$End.disabled = busy
-	arrange_hand(animated)
+	arrange_hand(animated, first_draw)
 	var index = -1
 	for i in game.hand.size():
 		if buttons[i].is_hovered():
@@ -188,7 +253,11 @@ func reveal_action(move, index := -1):
 		card.z_index = 0
 
 func _unhandled_input(event: InputEvent):
-	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F2 and not guide.visible:
+		guide.open()
+	elif OS.is_debug_build() and event.keycode == KEY_F1:
 		preview_boss()
 
 func preview_boss():
@@ -211,7 +280,7 @@ func preview_boss():
 	update_hand(false)
 
 func play_boss_entrance(preview := false):
-	guide.help_button.hide()
+	pile.hide()
 	var visible_cards := buttons.filter(func(button): return button.visible)
 	for button in buttons:
 		button.hide()
@@ -228,7 +297,7 @@ func play_boss_entrance(preview := false):
 		field.react("hit", "idle")
 		shake_camera()
 	await field.entrance_finished
-	guide.help_button.show()
+	pile.show()
 	$End.show()
 	for button in visible_cards:
 		button.show()
@@ -237,7 +306,7 @@ func commit(index):
 	if busy or guide.visible or $Result.visible or not game.can_play(index):
 		return
 	busy = true
-	guide.help_button.disabled = true
+	var kept: int = game.hand.size() - int(index >= 0)
 	field.hover = false
 	$End.disabled = true
 	for button in buttons:
@@ -281,6 +350,13 @@ func commit(index):
 		$Result/Detail.text = "%d턴   ·   왕국 HP %d    /    제국 HP %d"%[game.turn,game.hp,game.enemy]
 		$Result.show()
 		return
-	busy = false
-	guide.help_button.disabled = false
-	update_hand()
+	if not move.ends and index >= 0:
+		# Buttons stay bound to slots. Carry the surviving cards' poses across the gap.
+		for i in range(index, kept):
+			buttons[i].position = buttons[i+1].position
+			buttons[i].fan_angle = buttons[i+1].fan_angle
+	if move.ends or game.hand.size() > kept:
+		await deal_hand(0 if move.ends else kept)
+	else:
+		busy = false
+		update_hand()

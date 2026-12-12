@@ -2,14 +2,10 @@ extends Control
 
 const UI = preload("res://game/main/tiny_ui.gd")
 const CAPTAIN = preload("res://assets/art/tutorial/captain.png")
-# Bump when the rules change and returning players need a new walkthrough.
-const GUIDE_VERSION := 2
-var seen_path := "user://battle_guide_v%d.cfg" % GUIDE_VERSION
 const PANEL := Rect2(160, 118, 832, 209)
 const TITLES := ["전투 목표", "손패와 비용", "마력 저울", "카드 미리보기", "스윙과 과반선", "턴 종료와 반격", "우세와 열세", "기마 보스"]
 enum Step { GOAL, HAND, MANA, TRY, SWING, END, BALANCE, BOSS }
 
-var help_button := Button.new()
 var previous := Button.new()
 var advance := Button.new()
 var finish := Button.new()
@@ -25,7 +21,6 @@ func _ready():
 	hide()
 	size = main.size
 	z_index = 5
-	_button(main, help_button, "전투 방법", Rect2(23,523,168,55), open)
 	_button(self, skip, "건너뛰기", Rect2(362,260,132,48), close)
 	_button(self, previous, "이전", Rect2(666,260,116,48), _step.bind(-1))
 	_button(self, advance, "다음  ›", Rect2(791,260,167,48), _step.bind(1))
@@ -41,14 +36,6 @@ func _button(parent, button: Button, caption: String, bounds: Rect2, action: Cal
 	button.pressed.connect(action)
 	parent.add_child(button)
 
-func _has_seen_guide() -> bool:
-	var config := ConfigFile.new()
-	return config.load(seen_path) == OK and config.get_value("tutorial", "seen", false) == true
-
-func open_first_time():
-	if not _has_seen_guide():
-		open()
-
 func open():
 	if main.busy or main.get_node("Result").visible:
 		return
@@ -56,11 +43,6 @@ func open():
 	_step(-TITLES.size())
 
 func close():
-	if not _has_seen_guide():
-		var config := ConfigFile.new()
-		config.set_value("tutorial", "seen", true)
-		if config.save(seen_path) != OK:
-			push_warning("전투 안내 완료 상태를 저장하지 못했습니다.")
 	hide()
 	main.preview_card(-1)
 
