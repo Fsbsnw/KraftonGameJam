@@ -1,5 +1,45 @@
 extends Node2D
 
+const UI = preload("res://game/main/tiny_ui.gd")
+const GOLD_PIVOT = preload("res://assets/art/kingdom/Gold.png")
+const CASTLE = [preload("res://assets/art/kingdom/Blue-Castle.png"),
+	preload("res://assets/art/kingdom/Red-Castle.png")]
+const IDLE = [preload("res://assets/art/kingdom/Blue-Idle.png"),
+	preload("res://assets/art/kingdom/Red-Idle.png")]
+const GUARD = [preload("res://assets/art/kingdom/Blue-Guard.png"),
+	preload("res://assets/art/kingdom/Red-Guard.png")]
+const RUN = [preload("res://assets/art/kingdom/Blue-Run.png"),
+	preload("res://assets/art/kingdom/Red-Run.png")]
+const ATTACK = [preload("res://assets/art/kingdom/Blue-Attack1.png"),
+	preload("res://assets/art/kingdom/Red-Attack1.png")]
+enum Role { SWORD, SPEAR, BOW }
+const ARCHER_IDLE = [preload("res://assets/art/kingdom/Blue-Archer_Idle.png"),
+	preload("res://assets/art/kingdom/Red-Archer_Idle.png")]
+const ARCHER_SHOOT = [preload("res://assets/art/kingdom/Blue-Archer_Shoot.png"),
+	preload("res://assets/art/kingdom/Red-Archer_Shoot.png")]
+const ARCHER_RUN = [preload("res://assets/art/kingdom/Blue-Archer_Run.png"),
+	preload("res://assets/art/kingdom/Red-Archer_Run.png")]
+const LANCER_IDLE = [preload("res://assets/art/kingdom/Blue-Lancer_Idle.png"),
+	preload("res://assets/art/kingdom/Red-Lancer_Idle.png")]
+const LANCER_RUN = [preload("res://assets/art/kingdom/Blue-Lancer_Run.png"),
+	preload("res://assets/art/kingdom/Red-Lancer_Run.png")]
+const LANCER_RIGHT_ATTACK = [preload("res://assets/art/kingdom/Blue-Lancer_Right_Attack.png"),
+	preload("res://assets/art/kingdom/Red-Lancer_Right_Attack.png")]
+const LANCER_RIGHT_DEFENCE = [preload("res://assets/art/kingdom/Blue-Lancer_Right_Defence.png"),
+	preload("res://assets/art/kingdom/Red-Lancer_Right_Defence.png")]
+const STANDING = [IDLE, LANCER_IDLE, ARCHER_IDLE]
+const MOVING = [RUN, LANCER_RUN, ARCHER_RUN]
+const STRIKING = [ATTACK, LANCER_RIGHT_ATTACK, ARCHER_SHOOT]
+const DEFENDING = [GUARD, LANCER_RIGHT_DEFENCE, ARCHER_IDLE]
+const ACTION_TIME = 0.46
+var elapsed := 0.0
+var action_left := 0.0
+var motions = ["", ""]
+var advancing := false
+const BAR = preload("res://assets/art/tiny_ui/BigBar_Base.png")
+const HELMETS = [preload("res://assets/art/tiny_ui/Avatars_01.png"),
+	preload("res://assets/art/tiny_ui/Avatars_06.png")]
+
 const BLUE = Color("73caff")
 const RED = Color("ff887c")
 const GOLD = Color("ffce72")
@@ -32,11 +72,19 @@ func animate_track():
 func _ready():
 	font = get_parent().get_theme_default_font()
 
+func react(player: String, empire: String):
+	motions = [player, empire]
+	action_left = ACTION_TIME
+
 func _process(delta):
 	if not game:
 		return
 	var goal = lerpf(100,1052,game.territory())
-	if slide and slide.is_running():
+	var previous_frame = int(elapsed * 18)
+	elapsed += delta
+	action_left = maxf(0, action_left - delta)
+	advancing = not is_equal_approx(goal,boundary)
+	if previous_frame != int(elapsed * 18) or action_left > 0 or (slide and slide.is_running()):
 		queue_redraw()
 	if impact>0 or not is_equal_approx(goal,boundary):
 		impact = maxf(0,impact-delta)
@@ -62,39 +110,55 @@ func flag(x,y,cloth,direction):
 	draw_circle(Vector2(x,y),3,GOLD)
 	draw_colored_polygon(PackedVector2Array([Vector2(x,y+2),Vector2(x+direction*24,y+2),Vector2(x+direction*18,y+10),Vector2(x+direction*24,y+18),Vector2(x,y+18)]),cloth)
 
-func castle(x,color,dir):
-	for dx in [-27,0,27]:
-		var top = 128 if dx==0 else 146
-		box(x+dx-12,top,25,87 if dx==0 else 69,color.darkened(0.6))
-		box(x+dx-12,top,5,212-top,color.darkened(0.45))
-		tri(Vector2(x+dx,top-24),16,25,color)
-		for i in 2:
-			box(x+dx-2,top+10+i*18,5,9,GOLD)
-	box(x-40,184,81,32,color.darkened(0.5))
-	for i in 7:
-		box(x-40+12*i,177,8,8,color.darkened(0.5))
-	draw_circle(Vector2(x,204),10,DARK)
-	box(x-10,204,20,12,DARK)
-	flag(x,84,color,dir)
+func role_for(index: int, count: int) -> Role:
+	# Each file extends from the flag towards its castle, three sprites per rank.
+	if index < 3:
+		return Role.SWORD
+	if index + 3 >= count:
+		return Role.BOW
+	if index < 6 and count >= 12:
+		return Role.SWORD
+	return Role.SPEAR
 
-func soldier(pos,side,color):
-	var t = maxf(0,0.48-impact)
+func soldier(pos: Vector2, side: int, index: int, count: int):
+	var team = 0 if side < 0 else 1
+	var role = role_for(index, count)
+	var motion = motions[team]
+	var progress = 1.0 - action_left / ACTION_TIME
+	var phase = elapsed * 9.0 + index * 1.7
+	var sheet: Texture2D = STANDING[role][team]
 	var angle = 0.0
-	if side==target and impact>0 and absf(pos.x-strike.x)<180:
-		var power = 1.0-absf(pos.x-strike.x)/240.0
-		pos += Vector2(side*165*t,860*t*(t-0.48))*power
+	var tint = Color.WHITE
+	if index < 3 and game.hp > 0 and game.enemy > 0:
+		sheet = ATTACK[team]
+		phase = elapsed * 6.0 + index * 1.3 + team * 2.0
+		pos.x -= side * (2.0 + 4.0 * sin(phase * PI / 2.0))
+	elif action_left > 0 and motion == "attack":
+		sheet = STRIKING[role][team]
+		phase = progress * sheet.get_width() / sheet.get_height()
+		if role != Role.BOW:
+			pos.x -= side * sin(progress * PI) * 10
+	elif action_left > 0 and motion in ["guard","hit"]:
+		sheet = DEFENDING[role][team]
+	elif advancing:
+		sheet = MOVING[role][team]
+		phase *= 1.6
+	if action_left > 0 and motion == "hit" and index < 9:
+		var recoil = clampf((progress - 0.34) * 2.0, 0, 1)
+		pos.x += side * sin(recoil * PI) * 10
+		if recoil > 0 and recoil < 0.45:
+			tint = Color(1.8, 0.82, 0.82)
+	if side == target and impact > 0 and absf(pos.x - strike.x) < 180:
+		var t = maxf(0, 0.48 - impact)
+		var power = 1.0 - absf(pos.x - strike.x) / 240.0
+		pos += Vector2(side*165*t, 860*t*(t-0.48))*power
 		angle = side*TAU*t/0.48
-	draw_set_transform(pos,angle,Vector2(-side,1))
-	box(-6,-13,12,13,DARK)
-	box(-5,-12,10,8,color)
-	box(-5,-22,11,10,Color("cfdae7"))
-	box(0,-18,6,4,DARK)
-	box(-6,-23,13,3,color)
-	box(-3,-26,5,4,color)
-	box(8,-24,2,24,Color("e8c791"))
-	tri(Vector2(9,-30),3,7,WHITE)
-	box(2,-12,8,10,color.darkened(0.35))
-	box(5,-11,2,8,GOLD)
+	var frame_size = sheet.get_height()
+	var frame = int(phase) % floori(float(sheet.get_width()) / frame_size)
+	draw_set_transform(pos.round(),angle,Vector2(-side,1))
+	var extent = roundf(frame_size * 40.0 / 192.0)
+	draw_texture_rect_region(sheet, Rect2(-extent,-extent-14,extent*2,extent*2),
+		Rect2(frame * frame_size,0,frame_size,frame_size),tint)
 	draw_set_transform(Vector2.ZERO)
 
 func battlefield():
@@ -109,16 +173,19 @@ func battlefield():
 	box(boundary,186,1152-boundary,66,Color("592e3a"))
 	box(0,186,boundary,3,BLUE)
 	box(boundary,186,1152-boundary,3,RED)
-	castle(54,BLUE,1)
-	castle(1098,RED,-1)
+	draw_texture_rect(CASTLE[0],Rect2(0,70,180,144),false)
+	draw_texture_rect(CASTLE[1],Rect2(972,70,180,144),false)
 	for side in [-1,1]:
 		var life = game.hp if side<0 else game.enemy
 		var count = ceili(life*0.24)
 		var span = boundary-100 if side<0 else 1052-boundary
-		for i in count:
-			var col = floori(i/3.0)
-			var offset = 17+(col+0.25*(i%3))*minf(52,(span-24)/maxf(1,ceilf(count/3.0)))
-			soldier(Vector2(boundary+side*offset,202+i%3*18),side,BLUE if side<0 else RED)
+		var spacing = minf(60, maxf(18, (span-50)/maxf(1,ceilf(count/3.0))))
+		for row in 3:
+			for i in range(row,count,3):
+				var offset = 18.0
+				if i >= 3:
+					offset = 24 + (floori(i/3.0) + 0.38*(row%2)) * spacing
+				soldier(Vector2(boundary+side*offset,201+row*22),side,i,count)
 	box(boundary-1,169,3,83,GOLD)
 	flag(boundary,129,GOLD,1)
 	box(boundary-44,101,88,24,DARK)
@@ -138,41 +205,52 @@ func battlefield():
 
 func header():
 	for side in [0,1]:
-		var x = 24 if side==0 else 708
+		var x = 86 if side==0 else 706
 		var life = game.hp if side==0 else game.enemy
 		var shield = game.guard if side==0 else game.armor
 		var color = BLUE if side==0 else RED
-		txt(x,32,230,"아르카디아 왕국" if side==0 else "발하임 제국",color,20,0)
-		txt(x+190,32,230,"방어 %d     HP %d / 100"%[shield,life],WHITE,16,2)
-		box(x,43,420,12,Color("384358"))
-		box(x if side==0 else x+420-life*4.2,43,life*4.2,12,color)
+		draw_texture_rect(HELMETS[side],Rect2(3 if side==0 else 1066,0,84,84),false)
+		txt(x,25,180,"아르카디아 왕국" if side==0 else "발하임 제국",color,18,0)
+		txt(x+160,25,200,"방어 %d     HP %d / 100"%[shield,life],WHITE,15,2)
+		UI.panel(self,BAR,Rect2(x-6,30,372,30),Rect2(40,9,240,51),18,10)
+		var fill = roundi(life*3.6)
+		var left = x if side==0 else x+360-fill
+		box(left,37,fill,12,color)
+		box(left,37,fill,3,color.lightened(0.38))
+		box(left,47,fill,3,color.darkened(0.25))
 		for j in [1,2,3]:
-			box(x+j*105-1,42,3,14,DARK)
+			box(x+j*90-1,36,3,15,DARK)
 		var soldiers = "%d,%03d"%[floori(life/10.0),life%10*100] if life>=10 else str(life*100)
-		txt(x,75,420,"병력  %s명"%soldiers,DIM,13,0)
-	txt(444,32,264,"마력 저울",GOLD,22)
-	txt(444,61,264,"왕국 전쟁    /    %02d 턴"%game.turn,WHITE,15)
+		txt(x,75,160,"병력  %s명"%soldiers,DIM,16,0)
+	UI.ribbon(self,Rect2(466,2,220,44),4)
+	txt(444,31,264,"마력 저울",UI.INK,20)
+	txt(444,68,264,"왕국 전쟁    /    %02d 턴"%game.turn,WHITE,15)
 	var bonus = "보급선 우위  ·  턴 시작 방어 +3" if game.territory()>=0.6 else "배수진  ·  피해 +2" if game.territory()<=0.4 else "영토 균형"
 	txt(154,75,290,bonus,GOLD,13,2)
-	txt(838,75,290,"기본 마력 %d   ·   브레이크 −%d"%[1 if game.pivot>=2 else 2,game.penalty],DIM,13,2)
+	txt(776,75,290,"기본 마력 %d   ·   브레이크 −%d"%[1 if game.pivot>=2 else 2,game.penalty],DIM,13,2)
 
 func point(n):
 	return Vector2(576+61*n,310+(n-shown_pivot)*(shown_orb-shown_pivot)*0.48)
 
 func track():
-	draw_line(point(-6),point(6),Color("69778c"),6,true)
-	draw_line(point(-6),point(shown_pivot),BLUE,4,true)
-	draw_line(point(shown_pivot),point(6),RED,4,true)
+	var axis = point(6) - point(-6)
+	draw_set_transform(point(-6),axis.angle())
+	UI.panel(self,BAR,Rect2(-14,-11,axis.length()+28,22),Rect2(40,9,240,51),18,8)
+	draw_set_transform(Vector2.ZERO)
+	draw_line(point(-6),point(shown_pivot),BLUE,3,true)
+	draw_line(point(shown_pivot),point(6),RED,3,true)
 	var anchor = roundi(shown_pivot)
 	for n in range(-6,7):
 		var p = point(n)
 		draw_circle(p,5,GOLD if n==anchor else DIM)
-		txt(p.x-22,p.y-18,44,str(absi(n-anchor)),GOLD if n==anchor else DIM,14)
+		txt(p.x-22,p.y-18,44,str(absi(n-anchor)),GOLD if n==anchor else DIM,16)
 	var actual = point(shown_orb)
 	draw_circle(actual,13,DARK)
-	draw_circle(actual,10,BLUE)
+	draw_texture_rect(UI.BLUE,Rect2(actual-Vector2(12,12),Vector2(24,24)),false)
 	draw_circle(actual-Vector2(3,3),4,WHITE)
-	tri(point(shown_pivot)+Vector2(0,8),14,20,GOLD)
+	var foot = point(shown_pivot)
+	UI.panel(self,UI.WOOD,Rect2(foot.x-23,foot.y+8,46,36),Rect2(45,43,358,380),38,11)
+	draw_texture_rect(GOLD_PIVOT,Rect2(foot.x-17,foot.y+7,34,34),false)
 	if hover:
 		var ghost = point(forecast.orb)
 		for i in 10:
@@ -180,9 +258,11 @@ func track():
 		var pos = point(forecast.pivot)+Vector2(0,6)
 		draw_polyline(PackedVector2Array([pos,pos+Vector2(-17,24),pos+Vector2(17,24),pos]),WHITE,2,true)
 	var distance = roundi(shown_orb - shown_pivot)
-	txt(8,293,169,"왕국 잔여 마력",BLUE,15)
+	UI.ribbon(self,Rect2(11,269,164,32),0)
+	UI.ribbon(self,Rect2(977,269,164,32),2)
+	txt(8,291,169,"왕국 잔여 마력",WHITE,14)
 	txt(8,326,169,str(maxi(0,-distance)),WHITE,24)
-	txt(975,293,169,"제국 초과 마력",RED,15)
+	txt(975,291,169,"제국 초과 마력",WHITE,14)
 	txt(975,326,169,str(maxi(0,distance)),WHITE,24)
 
 func _draw():
@@ -214,6 +294,8 @@ func _draw():
 		if hover and not m.ends:
 			info = "사용 후 턴 종료 시   ·   "+info
 		txt(500,403,609,info,DIM,13,2)
-	txt(955,458,180,"사용 %d장"%game.played,WHITE,16)
-	txt(955,487,180,"피로도  비용 +1" if game.played>=3 else "4장째부터 비용 +1",RED if game.played>=3 else DIM,14)
-	txt(955,613,180,"덱 %d    버림 %d"%[game.deck.size(),game.discard.size()],DIM,15)
+	UI.wood(self,Rect2(1,415,1150,235))
+	UI.paper(self,Rect2(960,435,168,188))
+	txt(955,465,180,"사용 %d장"%game.played,UI.INK,17)
+	txt(955,492,180,"피로도  비용 +1" if game.played>=3 else "4장째부터 비용 +1",Color("af3335") if game.played>=3 else UI.INK,14)
+	txt(955,606,180,"덱 %d    버림 %d"%[game.deck.size(),game.discard.size()],UI.INK,15)
