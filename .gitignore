@@ -6,6 +6,7 @@ export_credentials.cfg
 # Local builds, logs and secrets
 /build/
 /builds/
+/native/bin/
 /dist/
 *.log
 .env

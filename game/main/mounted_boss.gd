@@ -13,12 +13,36 @@ var tick := 0
 var running := false
 var swing := 0.0
 var rear := 0.0
+var native_enabled := ClassDB.class_exists(&"BattleKnightRaster")
+var sprite: ImageTexture
+var last_pose := Vector4i(-1,-1,-1,-1)
 
 func pose(time: float, riding: bool, strike: float, lift: float = 0.0):
 	tick = floori(time*60)
 	running = riding
-	swing = strike
-	rear = lift
+	swing = clampf(strike,0,1)
+	rear = clampf(lift,0,1)
+	# While stationary, only the rounded bob, cape and head offsets change.
+	var phase := TAU * (tick % 96) / 96.0
+	var frame := Vector4i(roundi(sin(phase)), roundi(3*sin(phase-0.8)), roundi(sin(phase-0.5)), 0)
+	if running or swing > 0 or rear > 0:
+		frame = Vector4i(tick,roundi(swing*1000),roundi(rear*1000),1 + int(running))
+	if last_pose == frame:
+		return
+	last_pose = frame
+	if native_enabled:
+		var pixels: PackedByteArray = ClassDB.class_call_static(&"BattleKnightRaster", &"render", tick, int(running), swing, rear)
+		if pixels.size() == 160 * 96 * 4:
+			var image := Image.create_from_data(160,96,false,Image.FORMAT_RGBA8,pixels)
+			if sprite:
+				sprite.update(image)
+			else:
+				sprite = ImageTexture.create_from_image(image)
+			return
+		push_warning("Invalid knight frame, switching to GDScript")
+		native_enabled = false
+		sprite = null
+	get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 	queue_redraw()
 
 func shape(color: Color, coords: Array, edge := false):

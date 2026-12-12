@@ -1,15 +1,10 @@
 extends Node2D
 
-const TERRAIN = preload("res://assets/art/kingdom/Tilemap_color1.png")
-const Moat = preload("res://game/main/moat.gd")
 const Ruins = preload("res://game/main/castle_art.gd")
 var castle_stage = [0,0]
 var previous_stage = [0,0]
 var collapse_age = [1.0,1.0]
 const TROOP_SCALE = 260.0 / 168.0
-const UI = preload("res://game/main/tiny_ui.gd")
-const HPFeedback = preload("res://game/main/hp_feedback.gd")
-const Marker = preload("res://game/main/balance_marker.gd")
 const IDLE = [preload("res://assets/art/kingdom/Blue-Idle.png"),
 	preload("res://assets/art/kingdom/Red-Idle.png")]
 const GUARD = [preload("res://assets/art/kingdom/Blue-Guard.png"),
@@ -38,21 +33,18 @@ const MOVING = [RUN, LANCER_RUN, ARCHER_RUN]
 const STRIKING = [ATTACK, LANCER_RIGHT_ATTACK, ARCHER_SHOOT]
 const HIT_POSES = [GUARD, LANCER_RIGHT_DEFENCE, ARCHER_IDLE]
 const ACTION_TIME = 0.46
-var hp_feedback := [HPFeedback.new(), HPFeedback.new()]
 var elapsed := 0.0
 var action_left := 0.0
 var motions = ["", ""]
 var advancing := false
-const BAR = preload("res://assets/art/tiny_ui/BigBar_Base.png")
-const HELMETS = [preload("res://assets/art/tiny_ui/Avatars_01.png"),
-	preload("res://assets/art/tiny_ui/Avatars_06.png")]
-
-const BLUE = Color("73caff")
-const RED = Color("ff887c")
 const GOLD = Color("ffce72")
 const WHITE = Color("f5f2e9")
 const DIM = Color("adbed2")
 const DARK = Color("0e1726")
+const Hud = preload("res://game/main/battle_hud.gd")
+const ENEMY_PORTRAIT = Hud.ENEMY_PORTRAIT
+var hud := Hud.new()
+var ground := preload("res://game/main/battle_ground.gd").new()
 var game
 var forecast
 var hover = false
@@ -60,13 +52,6 @@ var impact = 0.0
 var target = 0
 var boundary = 576.0
 var strike = Vector2.ZERO
-var font
-var shown_orb := -3.0
-var shown_pivot := 0.0
-var orb_marker := Marker.new(preload("res://assets/art/balance/mana.png"), Color("70efff"))
-var pivot_marker := Marker.new(preload("res://assets/art/balance/fulcrum.png"), Color("ffcf53"))
-var motion_time := Marker.DURATION
-var slide: Tween
 const Entrance = preload("res://game/main/boss_entrance.gd")
 signal entrance_hit
 signal entrance_finished
@@ -75,7 +60,7 @@ var screen_cut := ColorRect.new()
 
 func summon_boss(duration: float):
 	intro = Entrance.new(lerpf(100,1052,game.territory()), duration)
-	$BossView.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	hud.hide()
 	queue_redraw()
 
 func _advance_intro(delta: float):
@@ -94,19 +79,13 @@ func _advance_intro(delta: float):
 		entrance_finished.emit()
 
 func animate_track():
-	if slide:
-		slide.kill()
-	orb_marker.direction = signf(game.orb - shown_orb)
-	pivot_marker.direction = signf(game.pivot - shown_pivot)
-	slide = create_tween().set_parallel()
-	motion_time = 0.0
-	slide.tween_property(self, "motion_time", Marker.DURATION, Marker.DURATION)
-	slide.tween_property(self, "shown_orb", float(game.orb), Marker.TRAVEL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	slide.tween_property(self, "shown_pivot", float(game.pivot), Marker.TRAVEL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	slide.chain().tween_callback(queue_redraw)
+	hud.game = game
+	hud.animate_track()
 
 func _ready():
-	font = get_parent().get_theme_default_font()
+	add_child(ground)
+	hud.font = get_parent().get_theme_default_font()
+	add_child(hud)
 	screen_cut.hide()
 	screen_cut.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_cut.size = Vector2(1152, 648)
@@ -143,16 +122,13 @@ func _process(delta):
 			collapse_age[team] = 0.0
 		else:
 			collapse_age[team] += delta
-	if not intro:
-		var hp_redraw: bool = hp_feedback[0].sync(game.hp, delta)
-		hp_redraw = hp_feedback[1].sync(game.enemy, delta) or hp_redraw
-		if hp_redraw:
-			queue_redraw()
-	var previous_frame = int(elapsed * 18)
+	var previous_frame = int(elapsed * 60)
 	elapsed += delta
 	action_left = maxf(0, action_left - delta)
 	advancing = not is_equal_approx(goal,boundary)
-	if previous_frame != int(elapsed * 18) or action_left > 0 or (slide and slide.is_running()):
+	hud.sync(self, delta)
+	ground.sync(elapsed)
+	if previous_frame != int(elapsed * 60) or action_left > 0:
 		queue_redraw()
 	if impact>0 or not is_equal_approx(goal,boundary):
 		impact = maxf(0,impact-delta)
@@ -163,13 +139,6 @@ func meteor(side):
 	target = side
 	strike = Vector2(clampf(boundary+side*100,100,1052),238)
 	impact = 0.68
-
-func txt(x,y,width,value,color=WHITE,px=15,alignment=HORIZONTAL_ALIGNMENT_CENTER):
-	draw_string_outline(font, Vector2(x,y), value, alignment, width, px, 4, Color("172631"))
-	draw_string(font,Vector2(x,y),value,alignment,width,px,color)
-
-func box(x,y,w,h,color):
-	draw_rect(Rect2(x,y,w,h),color)
 
 var formation_seed := RandomNumberGenerator.new().randi()
 var arrows: Array[Vector2] = []
@@ -258,18 +227,6 @@ func soldier(pos: Vector2, side: int, index: int):
 		Rect2(frame * frame_size,0,frame_size,frame_size),tint)
 	draw_set_transform(Vector2.ZERO)
 
-func terrain():
-	Moat.draw(self, elapsed)
-	# The bottom row includes the grass fringe. Keep an extra tile for camera shake.
-	for x in range(-64,1216,64):
-		# Extend only the rock face, keeping the top and foot at native scale.
-		draw_texture_rect_region(TERRAIN,Rect2(x,448,64,12),Rect2(384,320,64,12))
-		draw_texture_rect_region(TERRAIN,Rect2(x,460,64,108),Rect2(384,332,64,36))
-		draw_texture_rect_region(TERRAIN,Rect2(x,568,64,16),Rect2(384,368,64,16))
-		for y in range(-56,392,64):
-			draw_texture_rect_region(TERRAIN, Rect2(x,y,64,64), Rect2(64,64,64,64))
-		draw_texture_rect_region(TERRAIN, Rect2(x,392,64,64), Rect2(64,128,64,64))
-
 const CASTLE_SCALE = Vector2(218.0/320.0,174.0/256.0)
 
 func draw_castle(team: int):
@@ -355,134 +312,15 @@ func draw_boss():
 	draw_circle(Vector2.ZERO, 58, Color(0.10,0.09,0.2,0.36))
 	# Rotate about the hind hooves so they stay planted during the halt.
 	draw_set_transform(pos + Vector2(36,0), tilt, Vector2(2,2))
-	draw_texture($BossView.get_texture(), Vector2(-114,-86))
+	var sprite = $BossView/Knight.sprite
+	draw_texture(sprite if sprite else $BossView.get_texture(), Vector2(-114,-86))
 	draw_set_transform(Vector2.ZERO)
 	if intro:
 		intro.draw_impact(self)
 
-const ENEMY_PORTRAIT = Rect2(1066,0,84,84)
-
-func header():
-	for side in [0,1]:
-		var x = 86 if side==0 else 706
-		var life = game.hp if side==0 else game.enemy
-		var color = BLUE if side==0 else RED
-		draw_texture_rect(HELMETS[side],Rect2(3,0,84,84) if side==0 else ENEMY_PORTRAIT,false)
-		txt(x,25,180,"아르카디아 왕국" if side==0 else "발하임 제국",color,18,0)
-		txt(x+160,25,200,"HP %d / 100"%life,WHITE,15,2)
-		UI.panel(self,BAR,Rect2(x-6,30,372,30),Rect2(40,9,240,51),18,10)
-		_draw_hp_fill(x, side, life, color)
-		for j in [1,2,3]:
-			box(x+j*90-1,36,3,15,DARK)
-		_draw_hp_impact(x, side, life)
-	UI.ribbon(self,Rect2(466,2,220,44),4)
-	txt(444,31,264,"마력 저울",WHITE,20)
-	txt(444,68,264,"왕국 전쟁    /    %02d 턴"%game.turn,WHITE,15)
-
-func _draw_hp_fill(x: float, side: int, life: int, color: Color) -> void:
-	var fx = hp_feedback[side]
-	var hp_width := roundf((float(life) if fx.hp < 0 else float(fx.front)) * 3.6)
-	var trail_width := roundf((float(life) if fx.hp < 0 else float(fx.trail)) * 3.6)
-	if trail_width > hp_width:
-		var trail_x := x + hp_width if side == 0 else x + 360.0 - trail_width
-		box(trail_x, 37, trail_width - hp_width, 13, Color("#e89a57"))
-		box(trail_x, 37, trail_width - hp_width, 2, Color("#ffd796"))
-	if hp_width <= 0.0:
-		return
-	var left := x if side == 0 else x + 360.0 - hp_width
-	var glow := maxf(0.0, 1.0 - float(fx.age) / 0.15) if fx.amount > 0 else 0.0
-	var flare := Color("#b0ffd1") if fx.recovering else Color("#fff3d0")
-	var fill := color.lerp(flare, glow * 0.82)
-	box(left, 37, hp_width, 13, fill)
-	box(left, 37, hp_width, 2, fill.lightened(0.35))
-	box(left, 47, hp_width, 3, fill.darkened(0.25))
-
-func _draw_hp_impact(x: float, side: int, life: int) -> void:
-	var fx = hp_feedback[side]
-	if fx.amount <= 0 or fx.age >= HPFeedback.FX_TIME:
-		return
-	var t := float(fx.age) / HPFeedback.FX_TIME
-	var alpha := 1.0 - smoothstep(0.32, 1.0, t)
-	var raw := float(life) * 3.6
-	var edge := x + raw if side == 0 else x + 360.0 - raw
-	var tint := Color("#adffcb") if fx.recovering else Color("#ffc88a")
-	var intensity := clampf(float(fx.amount) / 18.0, 0.35, 1.0)
-	if t < 0.45:
-		draw_rect(Rect2(x - 2, 34, 364, 19).grow(t * 3.0 * intensity), Color(tint, (1.0 - t / 0.45) * 0.84), false, 1.0)
-	for i in range(5):
-		var direction := 1.0 if side == 0 else -1.0
-		var vx := direction * (i - 1.9) * (17.0 + 14.0 * intensity)
-		var vy := -18.0 if i % 2 == 0 else 13.0
-		var pt := Vector2(clampf(edge + vx * t, x, x + 360), 43.0 + vy * t)
-		var extent := (2.5 + intensity) * (1.0 - t)
-		draw_rect(Rect2(pt - Vector2.ONE * extent * 0.5, Vector2.ONE * extent), Color(tint, alpha))
-	var label_pos := Vector2(clampf(edge, x + 25.0, x + 335.0) - 22.0, 67.0 - 12.0 * t)
-	var label := ("+" if fx.recovering else "-") + str(fx.amount)
-	draw_string_outline(font, label_pos, label, HORIZONTAL_ALIGNMENT_CENTER, 44, 17, 4, Color(DARK, alpha))
-	draw_string(font, label_pos, label, HORIZONTAL_ALIGNMENT_CENTER, 44, 17, Color(tint, alpha))
-
-func point(n):
-	return Vector2(576+61*n,394+(n-shown_pivot)*(shown_orb-shown_pivot)*0.48)
-
-func mana_counter(x: int, amount: int, empire: bool):
-	var tint := RED if empire else BLUE
-	var deep := Color("aa304c") if empire else Color("225ca6")
-	var shine := Color("ffdb8e") if empire else Color("91fff5")
-	draw_set_transform(Vector2(x,391))
-	# Faceted mana crystal with a gold rim and a stepped pixel silhouette.
-	for layer in 4:
-		var r := 21 - layer * 2
-		var color: Color = [DARK, GOLD, DARK, deep][layer]
-		for y in range(-r,r,2):
-			var w := 2 + 2 * floori((r - abs(y + 1)) * 0.42)
-			box(-w,y,w*2,2,color)
-	for y in range(-12,12,2):
-		var w := 2 + 2 * floori((12 - abs(y + 1)) * 0.42)
-		box(-w,y,w,2,shine if y < 0 else tint)
-		if y < 0:
-			box(0,y,w,2,tint)
-	box(-5,-6,4,4,WHITE)
-	box(-2,-9,3,3,WHITE)
-	txt(23,11,42,str(amount),tint,32)
-	draw_set_transform(Vector2.ZERO)
-
-func track():
-	var axis = point(6) - point(-6)
-	draw_set_transform(point(-6),axis.angle())
-	UI.panel(self,BAR,Rect2(-14,-11,axis.length()+28,22),Rect2(40,9,240,51),18,8)
-	var split = point(-6).distance_to(point(shown_pivot))
-	var right = axis.length()+9
-	box(-9,-6,split+9,12,BLUE)
-	box(split,-6,right-split,12,RED)
-	box(-9,-6,right+9,2,Color(1,1,1,0.35))
-	box(-9,4,right+9,2,Color(0,0,0,0.24))
-	draw_set_transform(Vector2.ZERO)
-	var anchor = roundi(shown_pivot)
-	for n in range(-6,7):
-		var p = point(n)
-		draw_circle(p,5,DARK)
-		draw_circle(p,3,GOLD if n==anchor else WHITE)
-		txt(p.x-22,p.y-18,44,str(absi(n-anchor)),GOLD if n==anchor else WHITE,16)
-	const FOOT := Vector2(0, 24)
-	if hover:
-		if forecast.pivot != game.pivot:
-			pivot_marker.preview(self, point(forecast.pivot) + FOOT, elapsed)
-		if forecast.orb != game.orb:
-			orb_marker.preview(self, point(forecast.orb), elapsed)
-	pivot_marker.draw(self, point(shown_pivot) + FOOT, motion_time)
-	orb_marker.draw(self, point(shown_orb), motion_time)
-	var distance = roundi(shown_orb - shown_pivot)
-	mana_counter(71,maxi(0,-distance),false)
-	mana_counter(1037,maxi(0,distance),true)
-
 func _draw():
 	if not game:
 		return
-	terrain()
-	if not intro:
-		header()
 	battlefield()
 	if intro:
 		intro.draw_bars(self)
-	else:
-		track()
