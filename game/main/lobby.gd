@@ -1,0 +1,30 @@
+extends Control
+
+@onready var video: VideoStreamPlayer = $Video
+@onready var volume: HSlider = %Volume
+@onready var fullscreen: CheckButton = %Fullscreen
+
+
+func _ready() -> void:
+	volume.value = video.volume
+	volume.value_changed.connect(func(value: float):
+		video.volume = value
+	)
+	fullscreen.button_pressed = get_window().mode == Window.MODE_FULLSCREEN
+	fullscreen.toggled.connect(_set_fullscreen)
+	$Settings.toggled.connect($Options.set_visible)
+	$Start.pressed.connect(_start_game)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and $Options.visible:
+		$Settings.button_pressed = false
+		$Settings.grab_focus()
+
+
+func _set_fullscreen(enabled: bool) -> void:
+	get_window().mode = Window.MODE_FULLSCREEN if enabled else Window.MODE_WINDOWED
+
+
+func _start_game() -> void:
+	get_tree().change_scene_to_file("res://game/main/main.tscn")

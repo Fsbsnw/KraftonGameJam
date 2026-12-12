@@ -1,0 +1,226 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/main/lobby.gd" id="script"]
+[ext_resource type="VideoStream" path="res://assets/art/lobby/duel.ogv" id="video"]
+[ext_resource type="Texture2D" path="res://assets/art/lobby/swing_state.png" id="title"]
+[ext_resource type="Shader" path="res://game/main/lobby_title.gdshader" id="cutout"]
+[ext_resource type="Texture2D" path="res://assets/art/tiny_ui/Icon_10.png" id="gear"]
+[ext_resource type="FontFile" path="res://assets/fonts/DungGeunMo.ttf" id="font"]
+
+[sub_resource type="ShaderMaterial" id="title_material"]
+shader = ExtResource("cutout")
+
+[sub_resource type="AtlasTexture" id="title_region"]
+atlas = ExtResource("title")
+region = Rect2(64, 264, 2592, 996)
+
+[sub_resource type="StyleBoxFlat" id="blue"]
+bg_color = Color(0.0667, 0.298, 0.373, 1)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 6
+border_color = Color(0.992, 0.769, 0.353, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0.149, 0.061, 0.034, 0.95)
+shadow_size = 4
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="hover"]
+bg_color = Color(0.085, 0.405, 0.494, 1)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 6
+border_color = Color(1, 0.898, 0.551, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0.149, 0.061, 0.034, 0.95)
+shadow_size = 4
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="pressed"]
+bg_color = Color(0.043, 0.196, 0.263, 1)
+border_width_left = 4
+border_width_top = 6
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.894, 0.604, 0.243, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0.149, 0.061, 0.034, 0.95)
+shadow_size = 3
+shadow_offset = Vector2(0, 1)
+
+[sub_resource type="StyleBoxFlat" id="focus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.976, 0.804, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="panel"]
+content_margin_left = 22.0
+content_margin_top = 18.0
+content_margin_right = 22.0
+content_margin_bottom = 16.0
+bg_color = Color(0.051, 0.159, 0.202, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.992, 0.769, 0.353, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+shadow_color = Color(0.045, 0.024, 0.014, 0.8)
+shadow_size = 6
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="volume_fill"]
+bg_color = Color(1, 0.785, 0.405, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxEmpty" id="switch_row"]
+
+[sub_resource type="Theme" id="lobby_theme"]
+default_font = ExtResource("font")
+default_font_size = 20
+Button/colors/font_color = Color(1, 0.949, 0.787, 1)
+Button/colors/font_hover_color = Color(1, 0.979, 0.873, 1)
+Button/colors/font_pressed_color = Color(1, 0.891, 0.577, 1)
+Button/colors/font_outline_color = Color(0.039, 0.12, 0.173, 1)
+Button/constants/outline_size = 5
+Button/styles/normal = SubResource("blue")
+Button/styles/hover = SubResource("hover")
+Button/styles/pressed = SubResource("pressed")
+Button/styles/hover_pressed = SubResource("pressed")
+Button/styles/focus = SubResource("focus")
+CheckButton/colors/font_color = Color(1, 0.949, 0.787, 1)
+CheckButton/colors/font_hover_color = Color(1, 0.785, 0.405, 1)
+CheckButton/constants/outline_size = 0
+CheckButton/styles/normal = SubResource("switch_row")
+CheckButton/styles/pressed = SubResource("switch_row")
+CheckButton/styles/hover = SubResource("switch_row")
+CheckButton/styles/hover_pressed = SubResource("switch_row")
+HSlider/styles/grabber_area = SubResource("volume_fill")
+HSlider/styles/grabber_area_highlight = SubResource("volume_fill")
+
+[node name="Lobby" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("lobby_theme")
+script = ExtResource("script")
+
+[node name="Video" type="VideoStreamPlayer" parent="."]
+layout_mode = 0
+offset_right = 1152.0
+offset_bottom = 648.0
+mouse_filter = 2
+stream = ExtResource("video")
+expand = true
+autoplay = true
+loop = true
+volume = 0.7
+
+[node name="Title" type="TextureRect" parent="."]
+texture_filter = 4
+material = SubResource("title_material")
+layout_mode = 0
+offset_left = 315.0
+offset_top = 16.0
+offset_right = 837.0
+offset_bottom = 217.0
+mouse_filter = 2
+texture = SubResource("title_region")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Start" type="Button" parent="."]
+layout_mode = 0
+offset_left = 426.0
+offset_top = 520.0
+offset_right = 726.0
+offset_bottom = 600.0
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 36
+text = "게임 시작"
+
+[node name="LeftGem" type="Polygon2D" parent="Start"]
+position = Vector2(37, 39)
+color = Color(1, 0.785, 0.405, 1)
+polygon = PackedVector2Array(0, -9, 7, 0, 0, 9, -7, 0)
+
+[node name="RightGem" type="Polygon2D" parent="Start"]
+position = Vector2(263, 39)
+color = Color(1, 0.785, 0.405, 1)
+polygon = PackedVector2Array(0, -9, 7, 0, 0, 9, -7, 0)
+
+[node name="Settings" type="Button" parent="."]
+layout_mode = 0
+offset_left = 1013.0
+offset_top = 508.0
+offset_right = 1123.0
+offset_bottom = 618.0
+tooltip_text = "설정"
+mouse_default_cursor_shape = 2
+accessibility_name = "설정"
+theme_override_constants/icon_max_width = 76
+toggle_mode = true
+icon = ExtResource("gear")
+icon_alignment = 1
+expand_icon = true
+
+[node name="Options" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 0
+offset_left = 835.0
+offset_top = 345.0
+offset_right = 1123.0
+offset_bottom = 492.0
+theme_override_styles/panel = SubResource("panel")
+
+[node name="Rows" type="VBoxContainer" parent="Options"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="VolumeLabel" type="Label" parent="Options/Rows"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.949, 0.787, 1)
+text = "영상 음량"
+
+[node name="Volume" type="HSlider" parent="Options/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+accessibility_name = "영상 음량"
+max_value = 1.0
+step = 0.01
+
+[node name="Fullscreen" type="CheckButton" parent="Options/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "전체 화면"

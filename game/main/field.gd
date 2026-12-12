@@ -1,20 +1,15 @@
 extends Node2D
 
 const TERRAIN = preload("res://assets/art/kingdom/Tilemap_color1.png")
-const FIRE = preload("res://assets/art/kingdom/Fire_03.png")
-const DUST = preload("res://assets/art/kingdom/Dust_01.png")
-const ROCK = preload("res://assets/art/kingdom/Rock3.png")
-# Source Y cutoffs for the left tower, keep and right tower.
-const DAMAGE_CUTS = [[0,0,0], [114,0,0], [147,0,128], [176,151,175], [256,256,256]]
+const Moat = preload("res://game/main/moat.gd")
+const Ruins = preload("res://game/main/castle_art.gd")
 var castle_stage = [0,0]
 var previous_stage = [0,0]
 var collapse_age = [1.0,1.0]
 const TROOP_SCALE = 260.0 / 168.0
 const UI = preload("res://game/main/tiny_ui.gd")
 const HPFeedback = preload("res://game/main/hp_feedback.gd")
-const GOLD_PIVOT = preload("res://assets/art/kingdom/Gold.png")
-const CASTLE = [preload("res://assets/art/kingdom/Blue-Castle.png"),
-	preload("res://assets/art/kingdom/Red-Castle.png")]
+const Marker = preload("res://game/main/balance_marker.gd")
 const IDLE = [preload("res://assets/art/kingdom/Blue-Idle.png"),
 	preload("res://assets/art/kingdom/Red-Idle.png")]
 const GUARD = [preload("res://assets/art/kingdom/Blue-Guard.png"),
@@ -68,15 +63,21 @@ var strike = Vector2.ZERO
 var font
 var shown_orb := -3.0
 var shown_pivot := 0.0
+var orb_marker := Marker.new(preload("res://assets/art/balance/mana.png"), Color("70efff"))
+var pivot_marker := Marker.new(preload("res://assets/art/balance/fulcrum.png"), Color("ffcf53"))
+var motion_time := Marker.DURATION
 var slide: Tween
 
 func animate_track():
 	if slide:
 		slide.kill()
+	orb_marker.direction = signf(game.orb - shown_orb)
+	pivot_marker.direction = signf(game.pivot - shown_pivot)
 	slide = create_tween().set_parallel()
-	slide.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	slide.tween_property(self, "shown_orb", float(game.orb), 0.30)
-	slide.tween_property(self, "shown_pivot", float(game.pivot), 0.30)
+	motion_time = 0.0
+	slide.tween_property(self, "motion_time", Marker.DURATION, Marker.DURATION)
+	slide.tween_property(self, "shown_orb", float(game.orb), Marker.TRAVEL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	slide.tween_property(self, "shown_pivot", float(game.pivot), Marker.TRAVEL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	slide.chain().tween_callback(queue_redraw)
 
 func _ready():
@@ -92,7 +93,7 @@ func _process(delta):
 	var goal = lerpf(100,1052,game.territory())
 	for team in 2:
 		var life = game.hp if team == 0 else game.enemy
-		var stage = game.breaks(100, life) + int(life == 0)
+		var stage = Ruins.stage_for_hp(life)
 		if stage != castle_stage[team]:
 			previous_stage[team] = castle_stage[team]
 			castle_stage[team] = stage
@@ -126,13 +127,8 @@ func txt(x,y,width,value,color=WHITE,px=15,alignment=HORIZONTAL_ALIGNMENT_CENTER
 func box(x,y,w,h,color):
 	draw_rect(Rect2(x,y,w,h),color)
 
-func flag(x,y,cloth,direction):
-	box(x-1,y,3,42,GOLD)
-	draw_circle(Vector2(x,y),3,GOLD)
-	draw_colored_polygon(PackedVector2Array([Vector2(x,y+2),Vector2(x+direction*24,y+2),Vector2(x+direction*18,y+10),Vector2(x+direction*24,y+18),Vector2(x,y+18)]),cloth)
-
 func role_for(index: int, count: int) -> Role:
-	# Each file extends from the flag towards its castle, three sprites per rank.
+	# Each file extends from the front line towards its castle, three sprites per rank.
 	if index < 3:
 		return Role.SWORD
 	if index + 3 >= count:
@@ -181,10 +177,9 @@ func soldier(pos: Vector2, side: int, index: int, count: int):
 	draw_set_transform(Vector2.ZERO)
 
 func terrain():
+	Moat.draw(self, elapsed)
 	# The bottom row includes the grass fringe. Keep an extra tile for camera shake.
 	for x in range(-64,1216,64):
-		for y in range(576,712,64):
-			draw_texture_rect_region(TERRAIN,Rect2(x,y,64,64),Rect2(64,64,64,64),Color("50615e"))
 		# Extend only the rock face, keeping the top and foot at native scale.
 		draw_texture_rect_region(TERRAIN,Rect2(x,448,64,12),Rect2(384,320,64,12))
 		draw_texture_rect_region(TERRAIN,Rect2(x,460,64,108),Rect2(384,332,64,36))
@@ -193,101 +188,23 @@ func terrain():
 			draw_texture_rect_region(TERRAIN, Rect2(x,y,64,64), Rect2(64,64,64,64))
 		draw_texture_rect_region(TERRAIN, Rect2(x,392,64,64), Rect2(64,128,64,64))
 
-func castle_cut(stage: int, column: int) -> int:
-	var part = 0 if column < 5 else 2 if column >= 15 else 1
-	var cut = DAMAGE_CUTS[stage][part]
-	if cut == 0 or cut == 256:
-		return cut
-	return cut + (column * 13 % 23) - 11
-
 const CASTLE_SCALE = Vector2(218.0/320.0,174.0/256.0)
 
-func draw_collapse(team: int, origin: Vector2, age: float):
-	for col in 20:
-		var top = castle_cut(previous_stage[team],col)
-		var cut = castle_cut(castle_stage[team],col)
-		if top >= cut:
-			continue
-		# Break the lost masonry into staggered courses. Lower stones land first.
-		var x = col*16+8
-		var floor_y = 216 + col*17%19
-		for y in range(maxi(40,top),mini(cut,240),24):
-			var seed_id = (col*31+y*7)%53
-			var t = clampf((age-0.014*(col%5)-0.001*seed_id)/0.36,0,1)
-			var size = Vector2(16,mini(24,cut-y))
-			var center = Vector2(x,y+size.y/2)
-			var fall = maxf(0,floor_y-center.y)
-			var offset = Vector2((seed_id-26)*1.6*t,fall*t*t-(40+seed_id)*t*(1-t))
-			var pos = origin+(center+offset)*CASTLE_SCALE
-			var angle = snappedf((seed_id-26)*0.09*t,PI/16)
-			draw_set_transform(pos.round(),angle,CASTLE_SCALE)
-			var shade = 1.0-0.52*t
-			draw_texture_rect_region(CASTLE[team],Rect2(-size/2,size),
-				Rect2(center-size/2,size),Color(shade,shade,shade,1-smoothstep(0.78,1.0,t)))
-	draw_set_transform(origin,0,CASTLE_SCALE)
-	for col in range(1,20,2):
-		var cut = castle_cut(castle_stage[team],col)
-		if cut <= castle_cut(previous_stage[team],col):
-			continue
-		for landing in 2:
-			var t = (age-0.04*(col%3)-0.26*landing)/0.42
-			if t < 0 or t >= 1:
-				continue
-			var center = Vector2(col*16+8+(col%4-2)*22*t,(218 if landing else mini(cut,200))-28*t)
-			var size = Vector2.ONE*(88+56*t)
-			draw_texture_rect_region(DUST,Rect2((center-size/2).round(),size),
-				Rect2(int(t*8)*64,0,64,64),Color(0.94,0.86,0.72,0.88))
-
 func draw_castle(team: int):
-	var stage = castle_stage[team]
-	var age = floorf(collapse_age[team]*60)/60
+	var stage: int = castle_stage[team]
+	var age: float = collapse_age[team]
 	var origin = Vector2(-2 if team == 0 else 936,82)
 	if stage > previous_stage[team] and age < 0.22:
 		origin.x += roundf(5*cos(age*72)*(1-age/0.22))
 	draw_set_transform(origin,0,CASTLE_SCALE)
-	if stage == 0:
-		draw_texture(CASTLE[team],Vector2.ZERO)
-	else:
-		var growth = smoothstep(0.24,0.44,age) if previous_stage[team] < stage else 1.0
-		if stage == 4:
-			# Settle the fallen keep behind the foreground rubble.
-			for i in range(1,10):
-				var height = (48-abs(i-5)*8+i*13%17)*growth
-				var base = Vector2(i*32,222-height)
-				draw_texture_rect(ROCK,Rect2(base-Vector2(50,66),Vector2(100,100)),
-					false,Color(0.62,0.67,0.72,growth))
-				var brick = Rect2(92+i*11,142,28,21)
-				draw_texture_rect_region(CASTLE[team],Rect2(base-Vector2(14,6),brick.size),
-					brick,Color(0.72,0.72,0.72,growth))
-		for col in 20:
-			var x = col * 16
-			var cut = castle_cut(stage,col)
-			if cut < 256:
-				var wall = Rect2(x,cut,16,256-cut)
-				draw_texture_rect_region(CASTLE[team],wall,wall)
-			if cut == 0:
-				continue
-			if cut < 256:
-				draw_texture_rect(ROCK,Rect2(x-18,cut-34,52,46),false)
-			var width = 52+col*23%42
-			var rise = (1-growth)*32 if castle_cut(previous_stage[team],col)==0 else 0.0
-			var base = Vector2(x+8,222+col*17%22+rise)
-			var alpha = growth if rise>0 else 1.0
-			draw_texture_rect(ROCK,Rect2(base-Vector2(width*0.5,width*0.75),Vector2.ONE*width),false,Color(1,1,1,alpha))
-		if age < 0.78 and stage > previous_stage[team]:
-			draw_collapse(team,origin,age)
-		for col in [2,10,17]:
-			var cut = castle_cut(stage,col)
-			if cut > 0:
-				var frame = (int(elapsed*14)+col)%12
-				draw_texture_rect_region(FIRE,Rect2(col*16-44,mini(cut,217)-84,100,100),Rect2(frame*64,0,64,64))
+	draw_texture(Ruins.CASTLES[team][stage],Vector2.ZERO)
+	if stage > previous_stage[team]:
+		Ruins.draw_effects(self, previous_stage[team], stage, age)
 	draw_set_transform(Vector2.ZERO)
 
 func battlefield():
 	draw_castle(0)
 	draw_castle(1)
-	box(boundary-2,122,4,222,Color("765631"))
-	box(boundary-1,122,2,222,GOLD)
 	for side in [-1,1]:
 		var life = game.hp if side<0 else game.enemy
 		var count = ceili(life*0.12)
@@ -299,9 +216,6 @@ func battlefield():
 				if i >= 3:
 					offset = 29 + (floori(i/3.0) + 0.16*(row%2)) * spacing
 				soldier(Vector2(boundary+side*offset,189+row*68),side,i,count)
-	flag(boundary,120,GOLD,1)
-	box(boundary-44,92,88,24,DARK)
-	txt(boundary-44,110,88,"%d : %d"%[roundi(game.territory()*100),100-roundi(game.territory()*100)],GOLD,14)
 	if impact>0:
 		var pos = strike+Vector2(360*target,-650)*maxf(0,impact-0.48)
 		var color = Color("b294ff") if target<0 else Color("ff993e")
@@ -394,19 +308,14 @@ func track():
 		draw_circle(p,5,DARK)
 		draw_circle(p,3,GOLD if n==anchor else WHITE)
 		txt(p.x-22,p.y-18,44,str(absi(n-anchor)),GOLD if n==anchor else WHITE,16)
-	var actual = point(shown_orb)
-	draw_circle(actual,13,DARK)
-	draw_texture_rect(UI.BLUE,Rect2(actual-Vector2(12,12),Vector2(24,24)),false)
-	draw_circle(actual-Vector2(3,3),4,WHITE)
-	var foot = point(shown_pivot)
-	UI.panel(self,UI.WOOD,Rect2(foot.x-23,foot.y+8,46,36),Rect2(45,43,358,380),38,11)
-	draw_texture_rect(GOLD_PIVOT,Rect2(foot.x-17,foot.y+7,34,34),false)
+	const FOOT := Vector2(0, 24)
 	if hover:
-		var ghost = point(forecast.orb)
-		for i in 10:
-			draw_arc(ghost,16,i*TAU/10,(i+0.55)*TAU/10,5,WHITE,2,true)
-		var pos = point(forecast.pivot)+Vector2(0,6)
-		draw_polyline(PackedVector2Array([pos,pos+Vector2(-17,24),pos+Vector2(17,24),pos]),WHITE,2,true)
+		if forecast.pivot != game.pivot:
+			pivot_marker.preview(self, point(forecast.pivot) + FOOT, elapsed)
+		if forecast.orb != game.orb:
+			orb_marker.preview(self, point(forecast.orb), elapsed)
+	pivot_marker.draw(self, point(shown_pivot) + FOOT, motion_time)
+	orb_marker.draw(self, point(shown_orb), motion_time)
 	var distance = roundi(shown_orb - shown_pivot)
 	UI.ribbon(self,Rect2(11,353,164,32),0)
 	UI.ribbon(self,Rect2(977,353,164,32),2)

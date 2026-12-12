@@ -11,6 +11,9 @@ const ICONS = [
 	preload("res://assets/art/tiny_ui/Icon_10.png")
 ]
 const RIBBON_ROWS = [0,2,6,0,2,6]
+# Each 26 px ribbon cap folds halfway across, leaving a 13 px tail.
+const RIBBON_WIDTH = 164
+const TAIL = 13
 var id = -1
 var price = 0
 var tired = false
@@ -23,6 +26,9 @@ var lift := 0.0:
 var lift_tween: Tween
 var damage = 0
 var shift = 0
+
+func _ready():
+	size.x = RIBBON_WIDTH - 2 * TAIL
 
 func update_card(value,amount,fatigue,hovered,attack,pivot_change):
 	id = value
@@ -59,22 +65,22 @@ func _has_point(point: Vector2) -> bool:
 	return raised and bounds.has_point(visual_transform(lift).affine_inverse() * point)
 
 func text_at(y,content,ink,px):
-	draw_string(get_theme_default_font(),Vector2(0,y),content,HORIZONTAL_ALIGNMENT_CENTER,174,px,ink)
+	draw_string(get_theme_default_font(),Vector2(0,y),content,HORIZONTAL_ALIGNMENT_CENTER,size.x,px,ink)
 
 func _draw():
 	if id < 0:
 		return
 	draw_set_transform_matrix(visual_transform(lift))
 	var rect = Rect2(Vector2.ZERO,size)
-	draw_rect(Rect2(4,5,168,186),Color(0.1,0.04,0.07,0.55))
+	draw_rect(Rect2(4,5,size.x-6,size.y-2),Color(0.1,0.04,0.07,0.55))
 	if raised:
 		draw_rect(rect.grow(2),Color("ffce68"))
 	UI.paper(self,rect,Color(1.09,1.08,1.06) if raised else Color.WHITE)
 	draw_texture_rect(UI.RED if tired else UI.BLUE,Rect2(8,7,35,35),false)
 	draw_string(get_theme_default_font(),Vector2(8,30),str(price),HORIZONTAL_ALIGNMENT_CENTER,35,18,Color.WHITE)
-	draw_string(get_theme_default_font(),Vector2(46,28),DATA[id][4],HORIZONTAL_ALIGNMENT_RIGHT,113,13,UI.INK)
-	draw_texture_rect(ICONS[id],Rect2(58,31,58,58),false)
-	UI.ribbon(self,Rect2(5,89,164,36),RIBBON_ROWS[id])
+	draw_string(get_theme_default_font(),Vector2(43,28),DATA[id][4],HORIZONTAL_ALIGNMENT_RIGHT,size.x-54,13,UI.INK)
+	draw_texture_rect(ICONS[id],Rect2(size.x/2-29,31,58,58),false)
+	UI.ribbon(self,Rect2(-TAIL,89,RIBBON_WIDTH,36),RIBBON_ROWS[id])
 	text_at(115,DATA[id][0],UI.INK,16)
 	text_at(113,DATA[id][0],Color("fffbe4"),16)
 	text_at(149,"피해 %d" % damage,UI.INK,16)

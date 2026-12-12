@@ -1,5 +1,14 @@
 project_path,title,creator,source_url,license,credit,distribution_notes
+assets/art/balance/*.png,마력 구슬과 삼각 받침대 및 광원,프로젝트 제작,Local original,Project original,프로젝트 제작,마력 저울의 현재 위치와 예상 위치에서 공유
+assets/art/moat/*.png,해자 수면과 악어 통나무 수련 갈대,프로젝트 제작,Local original,Project original,프로젝트 제작,전투 하단 배경용 픽셀 아트
 assets/art/kingdom/Tilemap_color1.png,Tiny Swords (Free Pack) - Terrain Tileset,Pixel Frog,https://pixelfrog-assets.itch.io/tiny-swords,Custom - personal and commercial game use and modification allowed,Optional - Pixel Frog,Do not redistribute resell or repackage assets even if modified
 assets/fonts/DungGeunMo.ttf,둥근모꼴+Fixedsys 1.3,길형진 (orioncactus),https://cactus.tistory.com/193,Public domain,Optional,Redistribution and commercial use permitted
 assets/art/kingdom/*.png,Tiny Swords (Free Pack) - Warriors Lancers Archers Castles Icons Rocks Fire and Dust,Pixel Frog,https://pixelfrog-assets.itch.io/tiny-swords,Custom - personal and commercial game use and modification allowed,Optional - Pixel Frog,Do not redistribute resell or repackage assets even if modified
 assets/art/tiny_ui/*.png,Tiny Swords (Free Pack) - UI Elements,Pixel Frog,https://pixelfrog-assets.itch.io/tiny-swords,Custom - personal and commercial game use and modification allowed,Optional - Pixel Frog,Do not redistribute resell or repackage assets even if modified
+assets/art/lobby/duel.ogv,로비 결투 배경 영상 및 음원,사용자 제공,KakaoTalk_20261212_212808642.mp4,이 프로젝트의 로컬 로비 적용 및 검증 승인,미확인,Theora 및 Vorbis 변환본. 배포 권한 및 표기 조건 확인 전 배포 빌드 제외
+assets/art/lobby/swing_state.png,Swing State 타이틀,사용자 제공,KakaoTalk_20261212_214434329.png,이 프로젝트의 로컬 로비 적용 및 검증 승인,미확인,원본 복사본. 배포 권한 및 표기 조건 확인 전 배포 빌드 제외
+assets/art/castle/Blue-*.png,Blue Castle 파괴 3단계,Pixel Frog + Pixelcore 가공,https://pixelfrog-assets.itch.io/tiny-swords,Custom - game use and modification allowed,Optional - Pixel Frog,Blue-Castle.png 기반. 수정본 단독 재배포 금지
+assets/art/castle/Red-*.png,Red Castle 파괴 3단계,Pixel Frog + Pixelcore 가공,https://pixelfrog-assets.itch.io/tiny-swords,Custom - game use and modification allowed,Optional - Pixel Frog,Red-Castle.png 기반. 수정본 단독 재배포 금지
+assets/art/castle/smoke-*.png,성에서 날리는 연기 5종,프로젝트 제작,Pixelcore 0.2.0,Project original,Pixelcore 도구 사용,게임용 절차 생성
+assets/art/castle/burst-*.png,석재 목재 파편과 먼지 9프레임,프로젝트 제작,Pixelcore 0.2.0,Project original,Pixelcore 도구 사용,게임용 절차 생성
+assets/art/castle/ember-*.png,파손 지점 잔불 12프레임,프로젝트 제작,Pixelcore 0.2.0,Project original,Pixelcore 도구 사용,게임용 절차 생성
