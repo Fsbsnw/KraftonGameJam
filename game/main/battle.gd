@@ -18,6 +18,8 @@ const PATTERNS = [
 var hp = 100
 var enemy = 100
 var boss_active := false
+var entrance_damage_percent := 10.0
+var _pending_damage := 0
 var pivot = 0
 var orb = -3
 var penalty = 0
@@ -83,6 +85,8 @@ func preview(index = -1):
 	var healing = 50 - life if summons else 0
 	life += healing
 	support = clampi(support + broken,-3,3)
+	var entrance_damage := roundi(hp * entrance_damage_percent / 100.0) if summons else 0
+	support = clampi(support - breaks(hp, hp - entrance_damage), -3, 3)
 	var excess = maxi(0,ball - support)
 	var mana = maxi(1,(1 if support >= 2 else 2) + excess - penalty - broken)
 	var pattern = PATTERNS[mini(3,floori((mana-1)/2.0))]
@@ -91,6 +95,7 @@ func preview(index = -1):
 		hit = roundi(hit * 1.5)
 	return {
 		"healing":healing,
+		"entrance_damage":entrance_damage,
 		"orb":clampi(ball,-6,6), "pivot":support, "enemy":life,
 		"attack":attack, "excess":excess,
 		"breaks":broken, "mana":mana, "pattern":pattern, "hit":hit,
@@ -108,9 +113,16 @@ func play(index):
 	orb = move.orb
 	pivot = move.pivot
 	enemy = move.enemy
+	_pending_damage = move.entrance_damage
 	boss_active = boss_active or move.healing > 0
 	penalty += move.breaks
 	return move
+
+func resolve_entrance() -> int:
+	var damage := _pending_damage
+	_pending_damage = 0
+	hp = maxi(0, hp - damage)
+	return damage
 
 func counter_result(move):
 	var remaining = maxi(0,hp-move.hit)

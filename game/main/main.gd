@@ -2,6 +2,9 @@ extends Control
 
 const Battle = preload("res://game/main/battle.gd")
 const UI = preload("res://game/main/tiny_ui.gd")
+@export_group("Boss Entrance")
+## 등장 베기로 잃는 아군 현재 HP의 비율입니다. 0이면 연출만 재생합니다.
+@export_range(0.0, 100.0, 0.5, "suffix:%") var entrance_damage_percent := 10.0
 @export_group("Camera Shake")
 ## HP 피해 시 카메라의 최대 이동 거리. 0이면 흔들림을 끕니다.
 @export_range(0.0, 24.0, 0.5, "suffix:px") var shake_strength := 5.0
@@ -18,6 +21,7 @@ var hand_tween: Tween
 @onready var field = $Field
 
 func _ready():
+	game.entrance_damage_percent = entrance_damage_percent
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	for i in 5:
 		var button = get_node("Card"+str(i))
@@ -130,6 +134,22 @@ func reveal_enemy_action(move):
 	await tween.finished
 	overlay.hide()
 
+func play_boss_entrance():
+	var visible_cards := buttons.filter(func(button): return button.visible)
+	for button in buttons:
+		button.hide()
+	$End.hide()
+	field.summon_boss()
+	await field.entrance_hit
+	var damage = game.resolve_entrance()
+	if damage > 0:
+		field.react("hit", "idle")
+		shake_camera()
+	await field.entrance_finished
+	$End.show()
+	for button in visible_cards:
+		button.show()
+
 func commit(index):
 	if busy or $Result.visible or index>=game.hand.size():
 		return
@@ -141,7 +161,7 @@ func commit(index):
 		shake_camera()
 	field.forecast = move
 	field.hover = false
-	if move.attack>=15 or move.breaks:
+	if not move.healing and (move.attack>=15 or move.breaks):
 		field.meteor(1)
 	field.queue_redraw()
 	for button in buttons:
@@ -151,11 +171,10 @@ func commit(index):
 		buttons[index].hide()
 	$End.disabled = true
 	if move.healing:
-		field.summon_boss()
-		await get_tree().create_timer(1.15).timeout
+		await play_boss_entrance()
 	elif move.ends or not game.enemy:
 		await get_tree().create_timer(0.78).timeout
-	if move.ends:
+	if move.ends and game.hp > 0:
 		await reveal_enemy_action(move)
 		var broken = game.counter(move)
 		field.react("hit", "attack")

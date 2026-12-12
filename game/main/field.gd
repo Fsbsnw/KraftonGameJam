@@ -67,11 +67,27 @@ var orb_marker := Marker.new(preload("res://assets/art/balance/mana.png"), Color
 var pivot_marker := Marker.new(preload("res://assets/art/balance/fulcrum.png"), Color("ffcf53"))
 var motion_time := Marker.DURATION
 var slide: Tween
-var arrival := 0.0
+const Entrance = preload("res://game/main/boss_entrance.gd")
+signal entrance_hit
+signal entrance_finished
+var intro: Entrance
 
 func summon_boss():
-	arrival = 1.1
+	intro = Entrance.new(lerpf(100,1052,game.territory()))
 	$BossView.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	queue_redraw()
+
+func _advance_intro(delta: float):
+	var previous := intro.age
+	intro.age += delta
+	if previous < Entrance.HIT and intro.age >= Entrance.HIT:
+		entrance_hit.emit()
+	intro.frame_field(self)
+	queue_redraw()
+	if intro.age >= Entrance.END:
+		intro = null
+		transform = Transform2D.IDENTITY
+		entrance_finished.emit()
 
 func animate_track():
 	if slide:
@@ -95,13 +111,17 @@ func react(player: String, empire: String):
 func _process(delta):
 	if not game:
 		return
+	if intro:
+		_advance_intro(delta)
+	if intro:
+		delta *= intro.motion_speed()
 	var goal = lerpf(100,1052,game.territory())
 	if game.boss_active and game.enemy > 0:
-		arrival = maxf(0,arrival-delta)
 		var swing = 1.0-action_left/ACTION_TIME if motions[1]=="attack" and action_left>0 else 0.0
-		$BossView/Knight.pose(elapsed,arrival>0.1,swing)
-		if arrival>0:
-			queue_redraw()
+		if intro:
+			swing = intro.swing()
+		$BossView/Knight.pose(elapsed, intro != null and intro.age < Entrance.STOP, swing,
+			intro.rear() if intro else 0.0)
 	elif game.boss_active:
 		$BossView.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	for team in 2:
@@ -113,10 +133,11 @@ func _process(delta):
 			collapse_age[team] = 0.0
 		else:
 			collapse_age[team] += delta
-	var hp_redraw: bool = hp_feedback[0].sync(game.hp, delta)
-	hp_redraw = hp_feedback[1].sync(game.enemy, delta) or hp_redraw
-	if hp_redraw:
-		queue_redraw()
+	if not intro:
+		var hp_redraw: bool = hp_feedback[0].sync(game.hp, delta)
+		hp_redraw = hp_feedback[1].sync(game.enemy, delta) or hp_redraw
+		if hp_redraw:
+			queue_redraw()
 	var previous_frame = int(elapsed * 18)
 	elapsed += delta
 	action_left = maxf(0, action_left - delta)
@@ -157,7 +178,18 @@ func soldier(pos: Vector2, side: int, index: int, count: int):
 	var sheet: Texture2D = STANDING[role][team]
 	var angle = 0.0
 	var tint = Color.WHITE
-	if index < 3 and game.hp > 0 and game.enemy > 0:
+	if intro and side > 0:
+		if intro.age < 0.8 or intro.age > Entrance.RETURN:
+			sheet = MOVING[role][team]
+	elif intro and side < 0 and intro.age >= 0.46:
+		sheet = STANDING[role][team]
+		if intro.age >= Entrance.HIT and action_left > 0 and motion == "hit":
+			sheet = HIT_POSES[role][team]
+			phase = progress * sheet.get_width() / sheet.get_height()
+			pos.x -= 18.0 * sin(PI * sqrt(progress))
+			if progress < 0.24:
+				tint = Color(1.8, 0.82, 0.82)
+	elif index < 3 and game.hp > 0 and game.enemy > 0:
 		sheet = ATTACK[team]
 		phase = elapsed * 6.0 + index * 1.3 + team * 2.0
 		pos.x -= side * (2.0 + 4.0 * sin(phase * PI / 2.0))
@@ -171,7 +203,7 @@ func soldier(pos: Vector2, side: int, index: int, count: int):
 	elif advancing:
 		sheet = MOVING[role][team]
 		phase *= 1.6
-	if action_left > 0 and motion == "hit" and index < 9:
+	if not intro and action_left > 0 and motion == "hit" and index < 9:
 		var recoil = clampf((progress - 0.34) * 2.0, 0, 1)
 		pos.x += side * sin(recoil * PI) * 10
 		if recoil > 0 and recoil < 0.45:
@@ -232,7 +264,10 @@ func battlefield():
 					offset = 29 + (floori(i/3.0) + 0.16*(row%2)) * spacing
 				if side == 1 and game.boss_active and i>=3:
 					offset = minf(216,1078-boundary)
-				soldier(Vector2(boundary+side*offset,189+row*68),side,i,count)
+				var pos := Vector2(boundary+side*offset,189+row*68)
+				if intro and side > 0:
+					pos += Vector2(32, (row - 1) * 32) * intro.clear_path()
+				soldier(pos,side,i,count)
 	if game.boss_active and game.enemy > 0:
 		draw_boss()
 	if impact>0:
@@ -249,13 +284,20 @@ func battlefield():
 				draw_circle(pos+v,impact*9,color)
 
 func draw_boss():
-	var progress = smoothstep(1.1,0.1,arrival)
-	var pos = Vector2(lerpf(1046,minf(boundary+106,1040),progress),lerpf(239,286,progress)).round()
-	var scale_factor = lerpf(0.3,2.0,smoothstep(0.0,0.42,progress))
-	var texture = $BossView.get_texture()
-	draw_texture_rect(texture,Rect2(pos-Vector2(96,86)*scale_factor,texture.get_size()*scale_factor),false)
-	if arrival>0:
-		txt(952,roundi(97+arrival*12),180,"공격 ×1.5",GOLD,20)
+	var pos := Vector2(minf(boundary+106,1040),286).round()
+	var tilt := 0.0
+	if intro:
+		intro.draw_dust(self)
+		pos = intro.boss_position().lerp(pos, smoothstep(Entrance.RETURN, Entrance.END, intro.age))
+		tilt = intro.rear() * 0.32
+	draw_set_transform(pos, 0, Vector2(1, 0.14))
+	draw_circle(Vector2.ZERO, 58, Color(0.10,0.09,0.2,0.36))
+	# Rotate about the hind hooves so they stay planted during the halt.
+	draw_set_transform(pos + Vector2(36,0), tilt, Vector2(2,2))
+	draw_texture($BossView.get_texture(), Vector2(-114,-86))
+	draw_set_transform(Vector2.ZERO)
+	if intro:
+		intro.draw_impact(self)
 
 const ENEMY_PORTRAIT = Rect2(1066,0,84,84)
 
@@ -358,6 +400,10 @@ func _draw():
 	if not game:
 		return
 	terrain()
-	header()
+	if not intro:
+		header()
 	battlefield()
-	track()
+	if intro:
+		intro.draw_bars(self)
+	else:
+		track()

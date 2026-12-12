@@ -12,11 +12,13 @@ const BASE = Vector2(96,86)
 var tick := 0
 var running := false
 var swing := 0.0
+var rear := 0.0
 
-func pose(time: float, riding: bool, strike: float):
+func pose(time: float, riding: bool, strike: float, lift: float = 0.0):
 	tick = floori(time*60)
 	running = riding
 	swing = strike
+	rear = lift
 	queue_redraw()
 
 func shape(color: Color, coords: Array, edge := false):
@@ -37,10 +39,16 @@ func leg(x,phase,near):
 	var step_x = roundi(7*sin(phase)) if running else 0
 	var up = roundi(5*maxf(0,cos(phase))) if running else 0
 	var knee = -3 if x<0 else 4
+	if x < 0:
+		knee -= roundi(5 * rear)
+		up += roundi((10 if near else 6) * rear)
+		step_x += roundi(4 * rear)
 	draw_set_transform(BASE+Vector2(x,0))
-	shape(ICE if near else STEEL,[-5,-23,5,-23,knee+3,-12,step_x+2,-3-up,step_x-4,-3-up,knee-3,-11],true)
+	# Keep the knee above the raised hoof so the folded leg stays a simple polygon.
+	var joint_y = -12 - roundi(up * 0.6)
+	shape(ICE if near else STEEL,[-5,-23,5,-23,knee+3,joint_y,step_x+2,-3-up,step_x-4,-3-up,knee-3,joint_y],true)
 	if near:
-		shape(MILK,[-4,-22,1,-21,knee+1,-13,step_x,-5-up,step_x-3,-5-up,knee-2,-12])
+		shape(MILK,[-4,-22,1,-21,knee+1,joint_y,step_x,-5-up,step_x-3,-5-up,knee-2,joint_y])
 	draw_set_transform(BASE+Vector2(x+step_x,-up))
 	shape(INK,[-5,-5,3,-5,3,0,-7,0,-7,-2])
 	draw_rect(Rect2(-4,-5,6,2),GOLD if near else DARK)
@@ -149,7 +157,6 @@ func _draw():
 	var bob = roundi(2*sin(gait*2)) if running else roundi(sin(phase))
 	var flow = roundi(3*sin(phase-0.8)) + int(running)*3
 	var lunge = roundi(11*sin(PI*swing)*smoothstep(0.2,0.5,swing))
-	oval(BASE,Vector2(29,4),Color(0.10,0.09,0.2,0.36))
 	leg(-11,gait+PI,false)
 	leg(20,gait+0.6,false)
 	leg(-19,gait,true)
