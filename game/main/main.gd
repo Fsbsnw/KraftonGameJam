@@ -107,6 +107,29 @@ func show_preview(index):
 		buttons[i].update_card(id, game.cost(id), game.played >= 3, i == index,
 			preview.attack, preview.pivot - game.pivot)
 
+func reveal_enemy_action(move):
+	var overlay = $EnemyAction
+	var card = $EnemyAction/Card
+	card.show_enemy_move(move, game.counter_result(move).pivot - game.pivot)
+	card.pivot_offset = card.size * 0.5
+	var start = field.ENEMY_PORTRAIT.get_center() - card.pivot_offset
+	card.position = start
+	card.scale = Vector2.ONE * 0.08
+	card.rotation = deg_to_rad(14)
+	overlay.modulate.a = 0.0
+	overlay.show()
+	var tween = create_tween()
+	tween.tween_property(card,"position",size * 0.5 - card.pivot_offset,0.30).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(card,"scale",Vector2.ONE * 1.6,0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(card,"rotation",0.0,0.24)
+	tween.parallel().tween_property(overlay,"modulate:a",1.0,0.12)
+	tween.tween_interval(1.0)
+	tween.tween_property(card,"position",start,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(card,"scale",Vector2.ZERO,0.15)
+	tween.parallel().tween_property(overlay,"modulate:a",0.0,0.15)
+	await tween.finished
+	overlay.hide()
+
 func commit(index):
 	if busy or $Result.visible or index>=game.hand.size():
 		return
@@ -127,9 +150,13 @@ func commit(index):
 	if index>=0:
 		buttons[index].hide()
 	$End.disabled = true
-	if move.ends or not game.enemy:
+	if move.healing:
+		field.summon_boss()
+		await get_tree().create_timer(1.15).timeout
+	elif move.ends or not game.enemy:
 		await get_tree().create_timer(0.78).timeout
 	if move.ends:
+		await reveal_enemy_action(move)
 		var broken = game.counter(move)
 		field.react("hit", "attack")
 		field.animate_track()

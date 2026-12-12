@@ -11,6 +11,8 @@ const ICONS = [
 	preload("res://assets/art/tiny_ui/Icon_10.png")
 ]
 const RIBBON_ROWS = [0,2,6,0,2,6]
+const ENEMY_ICONS = [0,2,4,5]
+var enemy_title := ""
 var id = -1
 var price = 0
 var tired = false
@@ -32,6 +34,11 @@ func update_card(value,amount,fatigue,hovered,attack,pivot_change):
 	damage = attack
 	shift = pivot_change
 	queue_redraw()
+
+func show_enemy_move(move, pivot_change):
+	enemy_title = move.pattern[0]
+	var pattern_index = preload("res://game/main/battle.gd").PATTERNS.find(move.pattern)
+	update_card(ENEMY_ICONS[pattern_index],move.mana,true,false,move.hit,pivot_change)
 
 func set_raised(active: bool):
 	if raised == active:
@@ -72,10 +79,12 @@ func _draw():
 	UI.paper(self,rect,Color(1.09,1.08,1.06) if raised else Color.WHITE)
 	draw_texture_rect(UI.RED if tired else UI.BLUE,Rect2(8,7,35,35),false)
 	draw_string(get_theme_default_font(),Vector2(8,30),str(price),HORIZONTAL_ALIGNMENT_CENTER,35,18,Color.WHITE)
-	draw_string(get_theme_default_font(),Vector2(46,28),DATA[id][4],HORIZONTAL_ALIGNMENT_RIGHT,113,13,UI.INK)
+	var enemy = not enemy_title.is_empty()
+	var title = enemy_title if enemy else DATA[id][0]
+	draw_string(get_theme_default_font(),Vector2(46,28),"제국 행동" if enemy else DATA[id][4],HORIZONTAL_ALIGNMENT_RIGHT,113,13,UI.INK)
 	draw_texture_rect(ICONS[id],Rect2(58,31,58,58),false)
-	UI.ribbon(self,Rect2(5,89,164,36),RIBBON_ROWS[id])
-	text_at(115,DATA[id][0],UI.INK,16)
-	text_at(113,DATA[id][0],Color("fffbe4"),16)
+	UI.ribbon(self,Rect2(5,89,164,36),2 if enemy else RIBBON_ROWS[id])
+	text_at(115,title,UI.INK,16)
+	text_at(113,title,Color("fffbe4"),16)
 	text_at(149,"피해 %d" % damage,UI.INK,16)
 	text_at(172,"받침점 이동 %d칸" % shift,UI.INK,14)

@@ -69,6 +69,11 @@ var font
 var shown_orb := -3.0
 var shown_pivot := 0.0
 var slide: Tween
+var arrival := 0.0
+
+func summon_boss():
+	arrival = 1.1
+	$BossView.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 func animate_track():
 	if slide:
@@ -90,6 +95,14 @@ func _process(delta):
 	if not game:
 		return
 	var goal = lerpf(100,1052,game.territory())
+	if game.boss_active and game.enemy > 0:
+		arrival = maxf(0,arrival-delta)
+		var swing = 1.0-action_left/ACTION_TIME if motions[1]=="attack" and action_left>0 else 0.0
+		$BossView/Knight.pose(elapsed,arrival>0.1,swing)
+		if arrival>0:
+			queue_redraw()
+	elif game.boss_active:
+		$BossView.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	for team in 2:
 		var life = game.hp if team == 0 else game.enemy
 		var stage = game.breaks(100, life) + int(life == 0)
@@ -294,11 +307,17 @@ func battlefield():
 		var span = boundary-100 if side<0 else 1052-boundary
 		var spacing = clampf((span-124) / maxf(1,ceilf(count/3.0)-1), 32, 105)
 		for row in 3:
+			if side == 1 and game.boss_active and row == 1:
+				continue
 			for i in range(row,count,3):
 				var offset = 26.0
 				if i >= 3:
 					offset = 29 + (floori(i/3.0) + 0.16*(row%2)) * spacing
+				if side == 1 and game.boss_active and i>=3:
+					offset = minf(216,1078-boundary)
 				soldier(Vector2(boundary+side*offset,189+row*68),side,i,count)
+	if game.boss_active and game.enemy > 0:
+		draw_boss()
 	flag(boundary,120,GOLD,1)
 	box(boundary-44,92,88,24,DARK)
 	txt(boundary-44,110,88,"%d : %d"%[roundi(game.territory()*100),100-roundi(game.territory()*100)],GOLD,14)
@@ -315,12 +334,23 @@ func battlefield():
 				var v = Vector2.RIGHT.rotated(i*TAU/18)*t*(120+i%4*42)
 				draw_circle(pos+v,impact*9,color)
 
+func draw_boss():
+	var progress = smoothstep(1.1,0.1,arrival)
+	var pos = Vector2(lerpf(1046,minf(boundary+106,1040),progress),lerpf(239,286,progress)).round()
+	var scale_factor = lerpf(0.3,2.0,smoothstep(0.0,0.42,progress))
+	var texture = $BossView.get_texture()
+	draw_texture_rect(texture,Rect2(pos-Vector2(96,86)*scale_factor,texture.get_size()*scale_factor),false)
+	if arrival>0:
+		txt(952,roundi(97+arrival*12),180,"공격 ×1.5",GOLD,20)
+
+const ENEMY_PORTRAIT = Rect2(1066,0,84,84)
+
 func header():
 	for side in [0,1]:
 		var x = 86 if side==0 else 706
 		var life = game.hp if side==0 else game.enemy
 		var color = BLUE if side==0 else RED
-		draw_texture_rect(HELMETS[side],Rect2(3 if side==0 else 1066,0,84,84),false)
+		draw_texture_rect(HELMETS[side],Rect2(3,0,84,84) if side==0 else ENEMY_PORTRAIT,false)
 		txt(x,25,180,"아르카디아 왕국" if side==0 else "발하임 제국",color,18,0)
 		txt(x+160,25,200,"HP %d / 100"%life,WHITE,15,2)
 		UI.panel(self,BAR,Rect2(x-6,30,372,30),Rect2(40,9,240,51),18,10)
