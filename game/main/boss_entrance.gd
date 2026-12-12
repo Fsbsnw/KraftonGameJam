@@ -5,6 +5,7 @@ const RIDE := 0.55
 const STOP := 1.62
 const WINDUP := 1.88
 const SLASH := 2.70
+const LAND := SLASH - 0.05
 const CUT_START := SLASH - 0.06
 const HOLD := 0.10
 
@@ -14,6 +15,11 @@ var end_time: float
 
 var age := 0.0
 var front: float
+var sand_scale := 1.65
+var sand_speed := 1.8
+var shake_amplitude := 13.0
+var shake_duration := 0.21
+var shake_frequency := 14.0
 
 
 func _init(front_line: float, cut_duration: float):
@@ -43,7 +49,7 @@ func boss_position() -> Vector2:
 
 
 func rear() -> float:
-	return smoothstep(STOP - 0.06, WINDUP + 0.20, age) - smoothstep(WINDUP + 0.24, SLASH - 0.05, age)
+	return smoothstep(STOP - 0.06, WINDUP + 0.20, age) - smoothstep(WINDUP + 0.24, LAND, age)
 
 
 func motion_speed() -> float:
@@ -70,6 +76,37 @@ func frame_field(field: Node2D) -> void:
 	var offset := Vector2(576, 324) - focus * zoom
 	field.scale = Vector2.ONE * zoom
 	field.position = offset.clamp(Vector2(1152, 648) * (1.0 - zoom), Vector2.ZERO).round()
+	# Shake the zoomed field only, keeping the cut and letterbox edges fixed.
+	var since := age - LAND
+	if since >= 0.0 and since < shake_duration:
+		var phase := TAU*shake_frequency*since
+		var kick := Vector2(0.28*sin(phase), cos(phase))
+		field.position += (kick * shake_amplitude * pow(1.0-since/shake_duration,2)).round()
+
+
+func draw_landing(canvas: Node2D) -> void:
+	var t := (age - LAND) * sand_speed / 0.43
+	if t < 0 or t >= 1 or sand_scale <= 0:
+		return
+	# Anchor the puff to the hoof contact, independent of the rider's lunge.
+	var lunge := smoothstep(SLASH - 0.18, SLASH, LAND)
+	var ground := Vector2(roundf(front + 106 - 28*lunge) - 30, 286)
+	for side in [-1,1]:
+		for i in 3:
+			var u := (t - i*0.045)/(1.0-i*0.045)
+			if u < 0:
+				continue
+			var center := ground + Vector2(side*(6+(22+i*21)*sqrt(u)), -3-(18-i*4)*u)*sand_scale
+			var size := Vector2(82,54)*(0.76+u*0.7-i*0.09)*sand_scale
+			canvas.draw_texture_rect_region(DUST,Rect2((center-size*0.5).round(),size),
+				Rect2(floori(u*8)*64,0,64,64),Color(1,0.78,0.46,0.94))
+	for i in 18:
+		var u := t*(1.0+0.13*(i%5))
+		if u >= 1:
+			continue
+		var dx := (1 if i%2 else -1)*(18+(i*23)%62)
+		var pos := ground+Vector2(dx*u,-(54+(i*37)%95)*u*(1-u))*sand_scale
+		canvas.draw_rect(Rect2(pos.round(),Vector2(3,2)*sand_scale),Color("ffdf91") if i%3 else Color("a26139"))
 
 
 func draw_dust(canvas: Node2D) -> void:
