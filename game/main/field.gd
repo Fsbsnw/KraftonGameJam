@@ -1,6 +1,7 @@
 extends Node2D
 
 const UI = preload("res://game/main/tiny_ui.gd")
+const HPFeedback = preload("res://game/main/hp_feedback.gd")
 const GOLD_PIVOT = preload("res://assets/art/kingdom/Gold.png")
 const CASTLE = [preload("res://assets/art/kingdom/Blue-Castle.png"),
 	preload("res://assets/art/kingdom/Red-Castle.png")]
@@ -32,6 +33,7 @@ const MOVING = [RUN, LANCER_RUN, ARCHER_RUN]
 const STRIKING = [ATTACK, LANCER_RIGHT_ATTACK, ARCHER_SHOOT]
 const DEFENDING = [GUARD, LANCER_RIGHT_DEFENCE, ARCHER_IDLE]
 const ACTION_TIME = 0.46
+var hp_feedback := [HPFeedback.new(), HPFeedback.new()]
 var elapsed := 0.0
 var action_left := 0.0
 var motions = ["", ""]
@@ -80,6 +82,10 @@ func _process(delta):
 	if not game:
 		return
 	var goal = lerpf(100,1052,game.territory())
+	var hp_redraw: bool = hp_feedback[0].sync(game.hp, delta)
+	hp_redraw = hp_feedback[1].sync(game.enemy, delta) or hp_redraw
+	if hp_redraw:
+		queue_redraw()
 	var previous_frame = int(elapsed * 18)
 	elapsed += delta
 	action_left = maxf(0, action_left - delta)
@@ -213,13 +219,10 @@ func header():
 		txt(x,25,180,"아르카디아 왕국" if side==0 else "발하임 제국",color,18,0)
 		txt(x+160,25,200,"방어 %d     HP %d / 100"%[shield,life],WHITE,15,2)
 		UI.panel(self,BAR,Rect2(x-6,30,372,30),Rect2(40,9,240,51),18,10)
-		var fill = roundi(life*3.6)
-		var left = x if side==0 else x+360-fill
-		box(left,37,fill,12,color)
-		box(left,37,fill,3,color.lightened(0.38))
-		box(left,47,fill,3,color.darkened(0.25))
+		_draw_hp_fill(x, side, life, color)
 		for j in [1,2,3]:
 			box(x+j*90-1,36,3,15,DARK)
+		_draw_hp_impact(x, side, life)
 		var soldiers = "%d,%03d"%[floori(life/10.0),life%10*100] if life>=10 else str(life*100)
 		txt(x,75,160,"병력  %s명"%soldiers,DIM,16,0)
 	UI.ribbon(self,Rect2(466,2,220,44),4)
@@ -228,6 +231,48 @@ func header():
 	var bonus = "보급선 우위  ·  턴 시작 방어 +3" if game.territory()>=0.6 else "배수진  ·  피해 +2" if game.territory()<=0.4 else "영토 균형"
 	txt(154,75,290,bonus,GOLD,13,2)
 	txt(776,75,290,"기본 마력 %d   ·   브레이크 −%d"%[1 if game.pivot>=2 else 2,game.penalty],DIM,13,2)
+
+func _draw_hp_fill(x: float, side: int, life: int, color: Color) -> void:
+	var fx = hp_feedback[side]
+	var hp_width := roundf((float(life) if fx.hp < 0 else float(fx.front)) * 3.6)
+	var trail_width := roundf((float(life) if fx.hp < 0 else float(fx.trail)) * 3.6)
+	if trail_width > hp_width:
+		var trail_x := x + hp_width if side == 0 else x + 360.0 - trail_width
+		box(trail_x, 37, trail_width - hp_width, 13, Color("#e89a57"))
+		box(trail_x, 37, trail_width - hp_width, 2, Color("#ffd796"))
+	if hp_width <= 0.0:
+		return
+	var left := x if side == 0 else x + 360.0 - hp_width
+	var glow := maxf(0.0, 1.0 - float(fx.age) / 0.15) if fx.amount > 0 else 0.0
+	var flare := Color("#b0ffd1") if fx.recovering else Color("#fff3d0")
+	var fill := color.lerp(flare, glow * 0.82)
+	box(left, 37, hp_width, 13, fill)
+	box(left, 37, hp_width, 2, fill.lightened(0.35))
+	box(left, 47, hp_width, 3, fill.darkened(0.25))
+
+func _draw_hp_impact(x: float, side: int, life: int) -> void:
+	var fx = hp_feedback[side]
+	if fx.amount <= 0 or fx.age >= HPFeedback.FX_TIME:
+		return
+	var t := float(fx.age) / HPFeedback.FX_TIME
+	var alpha := 1.0 - smoothstep(0.32, 1.0, t)
+	var raw := float(life) * 3.6
+	var edge := x + raw if side == 0 else x + 360.0 - raw
+	var tint := Color("#adffcb") if fx.recovering else Color("#ffc88a")
+	var intensity := clampf(float(fx.amount) / 18.0, 0.35, 1.0)
+	if t < 0.45:
+		draw_rect(Rect2(x - 2, 34, 364, 19).grow(t * 3.0 * intensity), Color(tint, (1.0 - t / 0.45) * 0.84), false, 1.0)
+	for i in range(5):
+		var direction := 1.0 if side == 0 else -1.0
+		var vx := direction * (i - 1.9) * (17.0 + 14.0 * intensity)
+		var vy := -18.0 if i % 2 == 0 else 13.0
+		var pt := Vector2(clampf(edge + vx * t, x, x + 360), 43.0 + vy * t)
+		var extent := (2.5 + intensity) * (1.0 - t)
+		draw_rect(Rect2(pt - Vector2.ONE * extent * 0.5, Vector2.ONE * extent), Color(tint, alpha))
+	var label_pos := Vector2(clampf(edge, x + 25.0, x + 335.0) - 22.0, 67.0 - 12.0 * t)
+	var label := ("+" if fx.recovering else "-") + str(fx.amount)
+	draw_string_outline(font, label_pos, label, HORIZONTAL_ALIGNMENT_CENTER, 44, 17, 4, Color(DARK, alpha))
+	draw_string(font, label_pos, label, HORIZONTAL_ALIGNMENT_CENTER, 44, 17, Color(tint, alpha))
 
 func point(n):
 	return Vector2(576+61*n,310+(n-shown_pivot)*(shown_orb-shown_pivot)*0.48)
