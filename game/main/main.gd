@@ -7,6 +7,16 @@ const UI = preload("res://game/main/tiny_ui.gd")
 @export_range(0.0, 100.0, 0.5, "suffix:%") var entrance_damage_percent := 10.0
 ## 검기가 화면을 가르기 시작해 충격과 함께 닫힐 때까지의 시간.
 @export_range(0.1, 3.0, 0.01, "suffix:s") var screen_cut_duration := 0.60
+@export_group("Landing Sand")
+## 착지 시 먼지 크기와 모래가 퍼지는 거리의 배율입니다.
+@export_range(0.0, 3.0, 0.05) var sand_scale := 1.65
+## 1배속은 0.43초입니다. 값이 클수록 빠르게 퍼집니다.
+@export_range(0.5, 4.0, 0.05) var sand_speed := 1.8
+@export_group("Landing Camera Shake")
+## 앞발이 지면에 닿을 때의 진폭입니다. 0이면 끕니다.
+@export_range(0.0, 32.0, 0.5, "suffix:px") var landing_shake := 13.0
+@export_range(0.0, 0.6, 0.01, "suffix:s") var landing_duration := 0.21
+@export_range(1.0, 35.0, 0.5, "suffix:Hz") var landing_frequency := 14.0
 @export_group("Camera Shake")
 ## HP 피해 시 카메라의 최대 이동 거리. 0이면 흔들림을 끕니다.
 @export_range(0.0, 24.0, 0.5, "suffix:px") var shake_strength := 5.0
@@ -197,6 +207,11 @@ func play_boss_entrance(preview := false):
 		button.hide()
 	$End.hide()
 	field.summon_boss(screen_cut_duration)
+	field.intro.sand_scale = sand_scale
+	field.intro.sand_speed = sand_speed
+	field.intro.shake_amplitude = landing_shake
+	field.intro.shake_duration = landing_duration
+	field.intro.shake_frequency = landing_frequency
 	await field.entrance_hit
 	var show_impact = true if preview else game.resolve_entrance() > 0
 	if show_impact:

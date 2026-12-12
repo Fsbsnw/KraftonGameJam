@@ -1,5 +1,15 @@
 extends Node2D
 
+const HIT_DURATION := 0.36
+const STRIKE_DELAY := 0.15
+var hit_age := 1.0
+var hit_side := 0
+var hit_count := 0
+var visible_counts := [0,0]
+var boss_strike := false
+var boss_target := false
+var sparks := PackedVector2Array()
+
 const Ruins = preload("res://game/main/castle_art.gd")
 var castle_stage = [0,0]
 var previous_stage = [0,0]
@@ -96,10 +106,19 @@ func _ready():
 func react(player: String, empire: String):
 	motions = [player, empire]
 	action_left = ACTION_TIME
+	# HP is already settled here. Keep the pre-hit ranks through the impact.
+	hit_side = -1 if player == "hit" else 1 if empire == "hit" else 0
+	hit_count = visible_counts[0 if hit_side < 0 else 1]
+	boss_strike = hit_side < 0 and (intro != null or game.boss_active)
+	boss_target = hit_side > 0 and game.boss_active and not game.enemy
+	hit_age = 0.0 if intro else -STRIKE_DELAY
 
 func _process(delta):
 	if not game:
 		return
+	if hit_age < HIT_DURATION:
+		hit_age += delta
+		queue_redraw()
 	if intro:
 		_advance_intro(delta)
 	if intro:
@@ -150,7 +169,47 @@ func role_for(index: int) -> Role:
 		return Role.BOW
 	return Role.SPEAR
 
-func soldier(pos: Vector2, side: int, index: int):
+func draw_sparks(center: Vector2, age: float, index: int, small := false):
+	var t := age / (0.14 if small else HIT_DURATION)
+	if t < 0 or t >= 1:
+		return
+	var radius := 15.0 if small else 44.0
+	var count := 4 if small else 10
+	var flash := Color(1,0.98,0.78,1.0-t)
+	if t < 0.32:
+		var arm := Vector2(radius*0.45*(1.0-t),0)
+		draw_line(center-arm,center+arm,flash,3)
+		draw_line(center-arm.orthogonal(),center+arm.orthogonal(),flash,3)
+	for i in count:
+		var dir := Vector2.RIGHT.rotated(i*TAU/count+index*1.73)
+		var reach := radius*(0.72+0.14*((i+index)%4))
+		var tip := center+dir*(4+reach*sqrt(t))+Vector2.DOWN*radius*0.65*t*t
+		var ink := flash if i%2 else Color(1,0.64,0.18,1.0-t*t)
+		var tail := (tip-dir*reach*0.45*(1.0-t)).round()
+		if not small:
+			draw_line(tail,tip.round(),Color(0.88,0.19,0.04,1.0-t),6*(1.0-t)+1)
+			draw_rect(Rect2(tip.round()-Vector2(2,2),Vector2.ONE*4),flash)
+		draw_line(tail,tip.round(),ink,2 if small else 3)
+
+# Cut the current frame in local coordinates so each soldier keeps its own pose.
+func draw_split(sheet: Texture2D, frame: int, extent: float, tint: Color, amount: float):
+	var w := float(sheet.get_height())/sheet.get_width()
+	var left := Vector2(-extent,extent*0.42)
+	var right := -left
+	for half in [-1,1]:
+		var corners := PackedVector2Array([left,right,Vector2(extent,half*extent),Vector2(-extent,half*extent)])
+		var uv := PackedVector2Array()
+		for i in 4:
+			var local := corners[i]/(2*extent)+Vector2(0.5,0.5)
+			uv.append(Vector2((frame+local.x)*w,local.y))
+			corners[i] += Vector2(0,-22)+Vector2(-5,8)*half*amount
+		draw_polygon(corners,PackedColorArray([tint]),uv,sheet)
+	var a := Vector2(-24,-12)
+	var b := Vector2(24,-32)
+	draw_line(a,b,Color(1,0.21,0.05,amount*0.75),4)
+	draw_line(a,b,Color(1,1,0.85,amount),2)
+
+func soldier(pos: Vector2, side: int, index: int, removed: bool):
 	var team = 0 if side < 0 else 1
 	var role = role_for(index)
 	var motion = motions[team]
@@ -159,6 +218,7 @@ func soldier(pos: Vector2, side: int, index: int):
 	var sheet: Texture2D = STANDING[role][team]
 	var angle = 0.0
 	var tint = Color.WHITE
+	var clash := -1.0
 	if intro and side > 0:
 		if intro.age < 0.8 or intro.age > intro.return_time:
 			sheet = MOVING[role][team]
@@ -194,6 +254,7 @@ func soldier(pos: Vector2, side: int, index: int):
 				sheet = GUARD[team]
 				phase = u * 6
 				pos.x += side * sin(PI * u) * 5
+				clash = (u-0.45)*(0.60+0.04*(rhythm%8))*(0.89+0.12*index)
 		elif role == Role.SPEAR:
 			var thrust := fposmod(beat + team * 0.51, 1.0) / 0.55
 			if thrust < 1.0:
@@ -209,12 +270,15 @@ func soldier(pos: Vector2, side: int, index: int):
 				var start := pos + Vector2(-side * 22, -31)
 				var end := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
 				arrows.append_array([start, end, Vector2((shot - 0.60) / 0.70, 48 + rhythm % 32)])
-	if not intro and action_left > 0 and motion == "hit" and index < 9:
+			elif shot >= 1.30 and shot < 1.44:
+				var contact := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
+				draw_sparks(contact,shot-1.30,index,true)
+	if not intro and action_left > 0 and motion == "hit":
 		var recoil = clampf((progress - 0.34) * 2.0, 0, 1)
 		pos.x += side * sin(recoil * PI) * 10
 		if recoil > 0 and recoil < 0.45:
 			tint = Color(1.8, 0.82, 0.82)
-	if side == target and impact > 0 and absf(pos.x - strike.x) < 180:
+	if side == target and impact > 0 and absf(pos.x - strike.x) < 180 and not (boss_strike and side < 0 and hit_age < HIT_DURATION):
 		var t = maxf(0, 0.48 - impact)
 		var power = 1.0 - absf(pos.x - strike.x) / 240.0
 		pos += Vector2(side*165*t, 860*t*(t-0.48))*power
@@ -223,9 +287,24 @@ func soldier(pos: Vector2, side: int, index: int):
 	var frame = int(phase) % floori(float(sheet.get_width()) / frame_size)
 	draw_set_transform(pos.round(),angle,Vector2(-side,1))
 	var extent = roundf(frame_size * 40.0 * TROOP_SCALE / 192.0)
-	draw_texture_rect_region(sheet, Rect2(-extent,-extent-22,extent*2,extent*2),
-		Rect2(frame * frame_size,0,frame_size,frame_size),tint)
+	var struck := side == hit_side and hit_age >= 0 and hit_age < HIT_DURATION
+	if removed:
+		tint.a = 1.0-smoothstep(0.14,HIT_DURATION,hit_age)
+	var cut := 0.0
+	if side < 0 and intro and intro.age >= Entrance.CUT_START and intro.age < intro.hit_time:
+		cut = smoothstep(Entrance.CUT_START,Entrance.SLASH+0.07,intro.age)
+	elif struck and boss_strike:
+		cut = (1.0 if intro else smoothstep(0,0.055,hit_age))*(1.0-smoothstep(0.16,HIT_DURATION,hit_age))
+	if cut > 0:
+		draw_split(sheet,frame,extent,tint,cut)
+	else:
+		draw_texture_rect_region(sheet, Rect2(-extent,-extent-22,extent*2,extent*2),
+			Rect2(frame * frame_size,0,frame_size,frame_size),tint)
 	draw_set_transform(Vector2.ZERO)
+	if struck:
+		sparks.append(pos+Vector2(-side*7,-21).rotated(angle))
+	elif clash >= 0:
+		draw_sparks(pos+Vector2(-side*19,-21),clash,index,true)
 
 const CASTLE_SCALE = Vector2(218.0/320.0,174.0/256.0)
 
@@ -258,17 +337,29 @@ func draw_volley():
 
 func battlefield():
 	arrows.clear()
-	draw_castle(0)
-	draw_castle(1)
+	sparks.clear()
+	# Include the cut shader's overscan and the longest spear beyond each pivot.
+	var zoomed := intro != null and intro.age >= Entrance.STOP and intro.age < intro.return_time
+	var left := -position.x/scale.x - 120.0
+	var right := (1152.0-position.x)/scale.x + 120.0
+	if not zoomed or left < 235:
+		draw_castle(0)
+	if not zoomed or right > 916:
+		draw_castle(1)
 	for side in [-1,1]:
 		var life = game.hp if side<0 else game.enemy
 		var count = ceili(life*0.12)
+		visible_counts[0 if side < 0 else 1] = count
+		var drawn: int = maxi(count,hit_count) if side == hit_side and hit_age < HIT_DURATION else count
 		var span = boundary-100 if side<0 else 1052-boundary
 		var depth := clampf(span - 129, 125, 338)
 		for row in 3:
-			if side == 1 and game.boss_active and row == 1:
+			var clearing: bool = side == 1 and game.boss_active and row == 1
+			if clearing and not (intro and hit_side == 1 and hit_age < HIT_DURATION):
 				continue
-			for i in range(row,count,3):
+			for i in range(row,drawn,3):
+				if clearing and i >= hit_count:
+					continue
 				var seed_value := hash(Vector3i(formation_seed,side,i))
 				var offset := 27.0 + seed_value % 9 - 4
 				var y := 181.0 + row * 67 + hash(Vector2i(formation_seed,row)) % 13 - 6
@@ -284,9 +375,11 @@ func battlefield():
 				if intro and side > 0:
 					var lane := row - 1 if row != 1 else (1 if i % 2 else -1)
 					pos += Vector2(32, lane * (76 if row == 1 else 32)) * intro.clear_path()
-				soldier(pos,side,i)
+				if zoomed and (pos.x < left or pos.x > right) and hit_age >= HIT_DURATION:
+					continue
+				soldier(pos,side,i,clearing or i>=count)
 	draw_volley()
-	if (intro or game.boss_active) and game.enemy > 0:
+	if (intro or game.boss_active) and (game.enemy > 0 or (boss_target and hit_age < HIT_DURATION)):
 		draw_boss()
 	if impact>0:
 		var pos = strike+Vector2(360*target,-650)*maxf(0,impact-0.48)
@@ -316,11 +409,17 @@ func draw_boss():
 	draw_texture(sprite if sprite else $BossView.get_texture(), Vector2(-114,-86))
 	draw_set_transform(Vector2.ZERO)
 	if intro:
+		intro.draw_landing(self)
 		intro.draw_impact(self)
+	elif hit_side > 0 and hit_age >= 0 and hit_age < HIT_DURATION:
+		sparks.append(pos+Vector2(-18,-82))
 
 func _draw():
 	if not game:
 		return
 	battlefield()
+	# Foreground pass above every soldier, mount and meteor. At most 12 bursts.
+	for i in sparks.size():
+		draw_sparks(sparks[i],hit_age,i)
 	if intro:
 		intro.draw_bars(self)
