@@ -4,6 +4,7 @@ const UI = preload("res://game/main/tiny_ui.gd")
 const TITLE = preload("res://game/main/title.tscn")
 const HPFeedback = preload("res://game/main/hp_feedback.gd")
 const Marker = preload("res://game/main/balance_marker.gd")
+const FX = preload("res://game/main/pixel_fx.gd")
 const BAR = preload("res://assets/art/tiny_ui/BigBar_Base.png")
 const HELMETS = [preload("res://assets/art/tiny_ui/Avatars_01.png"),
 	preload("res://assets/art/tiny_ui/Avatars_06.png")]
@@ -200,13 +201,19 @@ func track():
 			orb_marker.preview(self, point(clampi(forecast.orb,-6,6)), elapsed)
 	pivot_marker.draw(self, point(shown_pivot) + FOOT, motion_time)
 	orb_marker.draw(self, point(shown_orb), motion_time)
+	if motion_time >= Marker.TRAVEL and motion_time < Marker.DURATION:
+		var t := (motion_time - Marker.TRAVEL) / (Marker.DURATION - Marker.TRAVEL)
+		if orb_marker.direction != 0:
+			FX.draw(self, FX.COLLECT_BURST, point(shown_orb) + Vector2(0, 25.5), t, 0.85, false, BLUE if game.orb <= game.pivot else RED)
+		if pivot_marker.direction != 0:
+			FX.draw(self, FX.COLLECT_BURST, point(shown_pivot) + FOOT + Vector2(0, 30), t, 1.0, false, GOLD)
 	if charge > 0:
 		preload("res://game/main/impact_art.gd").gather(self,point(shown_orb),charge,Color("9afcff"))
 	mana_counter(71,maxi(0,game.remaining),false)
 	mana_counter(1037,maxi(0,game.orb-game.pivot),true)
 
-func forecast_panel():
-	if not hover and not game.penalty:
+func draw_active_effects():
+	if hover or not game.penalty:
 		return
 	var status := PackedStringArray()
 	if game.penalty:
@@ -217,37 +224,9 @@ func forecast_panel():
 		status.append("피해 +1")
 	if not status.is_empty():
 		txt(4,495,206," · ".join(status.slice(0,2)),GOLD,14)
-	if not forecast or not hover or not forecast.valid:
-		return
-	var m = forecast
-	var action := "계속 행동"
-	var detail := "남은 마력 %d" % m.remaining
-	var tint := BLUE
-	if not m.enemy:
-		action = "승리"
-		detail = "반격 없음"
-		tint = GOLD
-	elif m.ends:
-		action = "턴 종료"
-		if m.excess:
-			action = "마력 초과 +%d" % m.excess
-		detail = "적 마력 %d · 반격 %d" % [m.mana,m.hit]
-		tint = GOLD
-	txt(944,452,198,action,tint,17)
-	txt(944,476,198,detail,WHITE,15)
-	if m.valid:
-		txt(944,501,198,"남는 HP %d" % m.survival if m.survival else "패배 예상",WHITE if m.survival else RED,16)
-		var effect := "피해 %d" % m.attack if m.attack else "중심점 +1"
-		if m.id == game.Card.SUPPLY:
-			effect = "마력 +1 · 1장 뽑기"
-		if m.summons:
-			effect = "피해 %d · 보스 −%d HP" % [m.attack,m.entrance_damage]
-		txt(4,453,206,effect,GOLD,16)
-		if m.swings:
-			txt(4,475,206,"브레이크 ×%d" % m.swings,WHITE,15)
 
 func _draw():
 	if game:
 		header()
 		track()
-		forecast_panel()
+		draw_active_effects()

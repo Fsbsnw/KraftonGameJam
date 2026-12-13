@@ -3,6 +3,9 @@ extends Control
 const Art = preload("res://game/main/impact_art.gd")
 const Battle = preload("res://game/main/battle.gd")
 const UI = preload("res://game/main/tiny_ui.gd")
+@export_group("Tutorial")
+## 강조 영역의 이동과 크기 변경 속도입니다. 1배는 0.32초입니다.
+@export_range(0.25, 4.0, 0.05, "suffix:x") var tutorial_focus_speed := 1.0
 @export_group("Music")
 ## 일반 전투곡과 보스 전투곡이 겹쳐서 전환되는 시간입니다.
 @export_range(0.1, 5.0, 0.1, "suffix:s") var music_crossfade := 1.5
@@ -49,6 +52,8 @@ const UI = preload("res://game/main/tiny_ui.gd")
 @export_range(1.0, 40.0, 1.0, "suffix:Hz") var shake_frequency := 19.0
 
 signal deal_finished
+const FX = preload("res://game/main/pixel_fx.gd")
+var victory_age := 2.0
 const CardView = preload("res://game/main/card.gd")
 const DECK_CENTER := Vector2(106,553)
 const DECK_SCALE := 0.62
@@ -73,19 +78,20 @@ func _ready():
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	$End.pressed.connect(commit.bind(-1))
 	$End.mouse_entered.connect(show_preview.bind(-1))
-	$Result/Retry.pressed.connect(restart)
+	$Result/Panel/Retry.pressed.connect(restart)
 	UI.style_button($End)
-	UI.style_button($Result/Retry)
-	$Result.draw.connect(draw_result)
-	$Result/Detail.add_theme_color_override("font_color",UI.INK)
-	$Result/Title.add_theme_color_override("font_color",Color.WHITE)
-	$Result/Title.add_theme_font_size_override("font_size",34)
-	$Result/Title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UI.style_button($Result/Panel/Retry)
+	$Result.draw.connect(draw_fireworks)
+	$Result/Panel.draw.connect(draw_result)
+	$Result/Panel/Detail.add_theme_color_override("font_color",UI.INK)
+	$Result/Panel/Title.add_theme_color_override("font_color",Color.WHITE)
+	$Result/Panel/Title.add_theme_font_size_override("font_size",34)
+	$Result/Panel/Title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	field.game = game
 	field.contact.connect(shake_camera)
 	add_child(guide)
 	sound.begin(false)
-	for b in [$End,$Result/Retry,guide.skip,guide.advance,guide.finish,guide.previous]:
+	for b in [$End,$Result/Panel/Retry,guide.skip,guide.advance,guide.finish,guide.previous]:
 		sound.wire(b)
 	pile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pile.position = DECK_CENTER
@@ -95,10 +101,30 @@ func _ready():
 	get_window().mouse_exited.connect(show_preview.bind(-1))
 	$Result.z_index = 2
 
+func draw_fireworks():
+	if victory_age < 2.0:
+		FX.draw($Result, FX.FIREWORK_BURST, Vector2(219, 230), victory_age / 1.6, 1.65, false, Color("ffdd88"))
+		FX.draw($Result, FX.FIREWORK_BURST, Vector2(933, 287), (victory_age - 0.32) / 1.6, 1.65, true, Color("91eaff"))
+
 func draw_result():
-	UI.wood($Result,Rect2(280,141,592,363))
-	UI.paper($Result,Rect2(308,169,536,299))
-	UI.ribbon($Result,Rect2(327,176,498,96),0 if game.hp else 2)
+	UI.wood($Result/Panel,Rect2(280,141,592,363))
+	UI.paper($Result/Panel,Rect2(308,169,536,299))
+	UI.ribbon($Result/Panel,Rect2(327,176,498,96),0 if game.hp else 2)
+
+func show_result():
+	var panel := $Result/Panel
+	panel.pivot_offset = panel.size * 0.5
+	panel.scale = Vector2.ONE * 0.82
+	panel.modulate.a = 0.0
+	$Result.color.a = 0.0
+	$Result.show()
+	panel.queue_redraw()
+	var tween := create_tween()
+	tween.tween_property($Result,"color:a",0.91,0.21)
+	tween.parallel().tween_property(panel,"modulate:a",1.0,0.14).set_delay(0.06)
+	tween.parallel().tween_property(panel,"scale",Vector2.ONE*1.055,0.21).set_delay(0.06).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(panel,"scale",Vector2.ONE*0.982,0.11).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(panel,"scale",Vector2.ONE,0.1).set_trans(Tween.TRANS_SINE)
 
 func restart():
 	get_tree().reload_current_scene()
@@ -372,6 +398,8 @@ func commit(index):
 	var before = sound.snapshot(game)
 	var move = game.play(index)
 	sound.on_action(game,before,move)
+	if game.hp > before.hp:
+		field.restore_age[0] = 0.0
 	field.waiting_boss = move.summons
 	field.animate_track()
 	field.forecast = move
@@ -395,6 +423,8 @@ func commit(index):
 		before = sound.snapshot(game)
 		game.counter(move)
 		sound.on_action(game,before,move,true)
+		if game.enemy > before.enemy:
+			field.restore_age[1] = 0.0
 		strike(-1,Art.classify(move.hit,0,dark))
 		field.animate_track()
 		field.forecast = game.preview()
@@ -402,9 +432,11 @@ func commit(index):
 		await field.hit_finished
 	if not game.enemy or not game.hp:
 		sound.finish(game.enemy==0)
-		$Result/Title.text = "아르카디아 승리" if game.enemy==0 else "발하임의 승리"
-		$Result/Detail.text = "%d턴   ·   왕국 HP %d    /    제국 HP %d"%[game.turn,game.hp,game.enemy]
-		$Result.show()
+		$Result/Panel/Title.text = "아르카디아 승리" if game.enemy==0 else "발하임의 승리"
+		$Result/Panel/Detail.text = "%d턴   ·   왕국 HP %d    /    제국 HP %d"%[game.turn,game.hp,game.enemy]
+		show_result()
+		if not game.enemy:
+			create_tween().tween_method(animate_victory, 0.0, 2.0, 2.0)
 		return
 	if not move.ends and index >= 0:
 		# Buttons stay bound to slots. Carry the surviving cards' poses across the gap.
@@ -416,3 +448,7 @@ func commit(index):
 	else:
 		busy = false
 		update_hand()
+
+func animate_victory(age: float):
+	victory_age = age
+	$Result.queue_redraw()

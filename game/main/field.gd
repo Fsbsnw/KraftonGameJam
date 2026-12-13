@@ -1,6 +1,8 @@
 extends Node2D
 
 const Art = preload("res://game/main/impact_art.gd")
+const FX = preload("res://game/main/pixel_fx.gd")
+var restore_age := [1.0, 1.0]
 
 const HIT_DURATION := 0.36
 const STRIKE_DELAY := 0.15
@@ -130,6 +132,8 @@ func animate_track():
 	hud.animate_track()
 
 func _ready():
+	for i in 24:
+		arrows.append(Flight.new())
 	Art.prepare()
 	add_child(ground)
 	hud.font = get_parent().get_theme_default_font()
@@ -207,6 +211,7 @@ func draw_meteor_cast():
 	meteor_overlay.draw_set_transform_matrix(meteor_overlay.get_global_transform_with_canvas().affine_inverse())
 	meteor_overlay.draw_rect(get_viewport_rect().grow(2),Color(0,0,0,darkness))
 	meteor_overlay.draw_set_transform(Vector2.ZERO)
+	FX.draw(meteor_overlay, FX.MANA_BURST, strike + Vector2(0, 44), progress, 1.55, false, rock_color)
 	Art.meteor(meteor_overlay,strike,-0.7*cast_left/fall_time,rock_color,meteor_scale)
 
 func update_effects(delta: float) -> bool:
@@ -257,6 +262,8 @@ func _process(delta):
 	elif game.boss_active:
 		$BossView.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	for team in 2:
+		if restore_age[team] < 1.0:
+			restore_age[team] += delta
 		var life = game.hp if team == 0 else game.enemy
 		if previous_hp[team] != life:
 			audio.damage(previous_hp[team],life)
@@ -282,12 +289,13 @@ func _process(delta):
 			audio.cue(17,-14,0.19)
 		if maxi(game.hp,game.enemy)>50 and int((elapsed-delta+2.62)/4.83) != int((elapsed+2.62)/4.83):
 			audio.cue(18,-14)
-	action_left = maxf(0, action_left - delta)
 	if not advancing and absf(goal-boundary) > 5.0 and not intro and game.hp > 0 and game.enemy > 0:
 		audio.cue(21 if goal > boundary else 22)
 		audio.cue(40,-3)
 		audio.cue(24,-3,0.12)
 	advancing = not is_equal_approx(goal,boundary)
+	update_volley(delta)
+	action_left = maxf(0, action_left - delta)
 	hud.sync(self, delta)
 	ground.sync(elapsed)
 	if previous_frame != int(elapsed * 60) or action_left > 0:
@@ -298,7 +306,64 @@ func _process(delta):
 		queue_redraw()
 
 var formation_seed := RandomNumberGenerator.new().randi()
-var arrows: Array[Vector2] = []
+# Six archers on each side can have a normal shot and a card shot in flight.
+const FLIGHT_TIME := 0.70
+const ARROW_LIFETIME := FLIGHT_TIME + 0.14
+const RELEASE_LEFT := ACTION_TIME * 3.0 / 8.0
+class Flight:
+	var start: Vector2
+	var end: Vector2
+	var height: float
+	var age := ARROW_LIFETIME
+
+var arrows: Array[Flight] = []
+
+func update_volley(delta: float):
+	for arrow in arrows:
+		if arrow.age < ARROW_LIFETIME:
+			arrow.age += delta
+	# Existing flights survive recoil, troop loss, movement and changes of pose.
+	if intro or (action_left <= 0 and (advancing or not game.hp or not game.enemy)):
+		return
+	var card_shot := action_left > 0
+	if card_shot and not (action_left > RELEASE_LEFT and action_left - delta <= RELEASE_LEFT):
+		return
+	for team in 2:
+		if card_shot and motions[team] != "attack":
+			continue
+		var side := team*2-1
+		var count := ceili((game.hp if team == 0 else game.enemy)*0.12)
+		for index in range(6, count):
+			if team == 1 and game.boss_active and not waiting_boss and index%3 == 1:
+				continue
+			var period := 0.89 + 0.12*index
+			var beat := elapsed / period + index*0.43 + team*0.37
+			var age := RELEASE_LEFT - action_left + delta if card_shot else fposmod(beat,1.0)*period - 0.60
+			if age < 0 or age >= delta:
+				continue
+			var rhythm := hash(Vector3i(formation_seed,index,floori(beat)))
+			# A multi-hit card can fire again before its previous volley lands.
+			# Reuse any expired slot without replacing a live projectile.
+			var arrow: Flight
+			for candidate in arrows:
+				if candidate.age >= ARROW_LIFETIME:
+					arrow = candidate
+					break
+			if not arrow:
+				continue
+			arrow.start = archer_position(side,index) + Vector2(-side*22,-31)
+			arrow.end = Vector2(boundary - side*(22 + rhythm%35), 182 + (rhythm%3)*67)
+			arrow.height = 48 + rhythm%32
+			arrow.age = age
+
+func archer_position(side: int, index: int) -> Vector2:
+	var seed_value := hash(Vector3i(formation_seed,side,index))
+	var depth := clampf((boundary-100 if side<0 else 1052-boundary) - 129, 125, 338)
+	var offset := depth * (0.61 if index < 9 else 0.94) + seed_value % 49 - 24
+	var row := index%3
+	var y := 181.0 + row*67 + hash(Vector2i(formation_seed,row))%13 - 6
+	y += (14 if index < 9 else -9) + (seed_value >> 8) % 19 - 9
+	return Vector2(boundary + side*offset,y)
 
 func role_for(index: int) -> Role:
 	if index < 3:
@@ -307,29 +372,15 @@ func role_for(index: int) -> Role:
 		return Role.BOW
 	return Role.SPEAR
 
-func draw_sparks(center: Vector2, age: float, index: int, small := false):
+func draw_sparks(center: Vector2, age: float, _index: int, small := false):
 	var t := age / (0.14 if small else HIT_DURATION)
 	if t < 0 or t >= 1:
 		return
-	var radius := 15.0 if small else 44.0
-	var count := 4 if small else 10
-	var flash := Color(1,0.98,0.78,1.0-t)
-	if t < 0.32:
-		var arm := Vector2(radius*0.45*(1.0-t),0)
-		draw_line(center-arm,center+arm,flash,3)
-		draw_line(center-arm.orthogonal(),center+arm.orthogonal(),flash,3)
-	for i in count:
-		var dir := Vector2.RIGHT.rotated(i*TAU/count+index*1.73)
-		if not small:
-			dir = (dir+Vector2(hit_side*0.66,-0.22)).normalized()
-		var reach := radius*(0.72+0.14*((i+index)%4))
-		var tip := center+dir*(4+reach*sqrt(t))+Vector2.DOWN*radius*0.65*t*t
-		var ink := flash if i%2 else Color(1,0.64,0.18,1.0-t*t)
-		var tail := (tip-dir*reach*0.45*(1.0-t)).round()
-		if not small:
-			draw_line(tail,tip.round(),Color(0.88,0.19,0.04,1.0-t),6*(1.0-t)+1)
-			draw_rect(Rect2(tip.round()-Vector2(2,2),Vector2.ONE*4),flash)
-		draw_line(tail,tip.round(),ink,2 if small else 3)
+	var heavy := not small and hit_kind >= Art.Kind.HEAVY
+	var zoom := 0.42 if small else (0.78 if heavy else 1.12)
+	# The flash sits above the exported ground pivot.
+	FX.draw(self, FX.CRIT_HIT if heavy else FX.HIT_SPARK, center + Vector2(0, 28 * zoom),
+		t, zoom, center.x < boundary if small else hit_side < 0)
 
 # Cut the current frame in local coordinates so each soldier keeps its own pose.
 func draw_split(sheet: Texture2D, frame: int, extent: float, tint: Color, amount: float):
@@ -406,13 +457,6 @@ func soldier(pos: Vector2, side: int, index: int, removed: bool):
 			if shot < 0.96:
 				sheet = ARCHER_SHOOT[team]
 				phase = shot / 0.12
-			if shot >= 0.60 and shot < 1.30:
-				var start := pos + Vector2(-side * 22, -31)
-				var end := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
-				arrows.append_array([start, end, Vector2((shot - 0.60) / 0.70, 48 + rhythm % 32)])
-			elif shot >= 1.30 and shot < 1.44:
-				var arrow_tip := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
-				draw_sparks(arrow_tip,shot-1.30,index,true)
 	if not intro and action_left > 0 and motion == "hit":
 		var recoil = clampf(local_age*5.0, 0, 1)
 		pos.x += side * sin(recoil * PI) * 10
@@ -464,13 +508,23 @@ func draw_castle(team: int):
 	if stage > previous_stage[team]:
 		Ruins.draw_effects(self, previous_stage[team], stage, age)
 	draw_set_transform(Vector2.ZERO)
+	if stage > previous_stage[team] and age < 0.84:
+		FX.draw(self, FX.DIRT_EXPLOSION, origin + Vector2(109, 161), age / 0.84, 1.1, team == 1)
+	if restore_age[team] < 1.0:
+		FX.draw(self, FX.RESTORE, origin + Vector2(109, 162), restore_age[team], 2.65, false, Color("82ffad"))
 
 func draw_volley():
-	for i in range(0, arrows.size(), 3):
-		var start := arrows[i]
-		var end := arrows[i+1]
-		var t := arrows[i+2].x
-		var height := arrows[i+2].y
+	for arrow in arrows:
+		if arrow.age >= ARROW_LIFETIME:
+			continue
+		if arrow.age >= FLIGHT_TIME:
+			draw_set_transform(Vector2.ZERO)
+			draw_sparks(arrow.end,arrow.age-FLIGHT_TIME,0,true)
+			continue
+		var start := arrow.start
+		var end := arrow.end
+		var t := arrow.age / FLIGHT_TIME
+		var height := arrow.height
 		var tip := start.lerp(end,t) + Vector2.UP * (4.0 * height * t * (1.0-t))
 		var direction := (end - start + Vector2(0, 4.0 * height * (2.0*t-1.0))).normalized()
 		draw_set_transform(tip.round(),direction.angle())
@@ -481,7 +535,6 @@ func draw_volley():
 	draw_set_transform(Vector2.ZERO)
 
 func battlefield():
-	arrows.clear()
 	sparks.clear()
 	spark_times.clear()
 	# Include the cut shader's overscan and the longest spear beyond each pivot.
@@ -497,8 +550,6 @@ func battlefield():
 		var count = ceili(life*0.12)
 		visible_counts[0 if side < 0 else 1] = count
 		var drawn: int = maxi(count,hit_count) if side == hit_side and hit_age < hit_end() else count
-		var span = boundary-100 if side<0 else 1052-boundary
-		var depth := clampf(span - 129, 125, 338)
 		for row in 3:
 			var clearing: bool = side == 1 and game.boss_active and not waiting_boss and row == 1
 			if clearing and not (intro and hit_side == 1 and hit_age < HIT_DURATION):
@@ -506,18 +557,19 @@ func battlefield():
 			for i in range(row,drawn,3):
 				if clearing and i >= hit_count:
 					continue
-				var seed_value := hash(Vector3i(formation_seed,side,i))
-				var offset := 27.0 + seed_value % 9 - 4
-				var y := 181.0 + row * 67 + hash(Vector2i(formation_seed,row)) % 13 - 6
+				var pos: Vector2
 				if i >= 6:
-					offset = depth * (0.61 if i < 9 else 0.94) + seed_value % 49 - 24
-					y += (14 if i < 9 else -9) + (seed_value >> 8) % 19 - 9
-				elif i >= 3:
-					offset = 83.0 + seed_value % 17 - 8
-					y += 19 + (seed_value >> 8) % 9
+					pos = archer_position(side,i)
 				else:
-					y += (seed_value >> 8) % 13 - 6
-				var pos := Vector2(boundary+side*offset,y)
+					var seed_value := hash(Vector3i(formation_seed,side,i))
+					var offset := 27.0 + seed_value % 9 - 4
+					var y := 181.0 + row * 67 + hash(Vector2i(formation_seed,row)) % 13 - 6
+					if i >= 3:
+						offset = 83.0 + seed_value % 17 - 8
+						y += 19 + (seed_value >> 8) % 9
+					else:
+						y += (seed_value >> 8) % 13 - 6
+					pos = Vector2(boundary+side*offset,y)
 				if intro and side > 0:
 					var lane := row - 1 if row != 1 else (1 if i % 2 else -1)
 					pos += Vector2(32, lane * (76 if row == 1 else 32)) * intro.clear_path()
@@ -529,6 +581,11 @@ func battlefield():
 		draw_boss()
 	if impact>0:
 		Art.meteor(self,strike,0.58-impact,rock_color,meteor_scale)
+		var t := 1.0 - impact / 0.58
+		if target < 0:
+			FX.draw(self, FX.DARK_EXPLOSION, strike + Vector2(0, 32), 0.12 + 0.88*t, 1.16)
+		else:
+			FX.draw(self, FX.DIRT_EXPLOSION, strike + Vector2(0, 32), t, 1.45)
 	if hit_pending and hit_age>=0 and hit_kind>=Art.Kind.HEAVY:
 		Art.debris(self,strike+Vector2(0,28),hit_age/minf(0.44,hit_end()),hit_side)
 	if hit_pending and hit_age<0 and not intro:
@@ -546,6 +603,9 @@ func draw_boss():
 		tilt = intro.rear() * 0.32
 	draw_set_transform(pos, 0, Vector2(1, 0.14))
 	draw_circle(Vector2.ZERO, 58, Color(0.10,0.09,0.2,0.36))
+	if intro:
+		draw_set_transform(Vector2.ZERO)
+		intro.draw_landing(self)
 	# Rotate about the hind hooves so they stay planted during the halt.
 	draw_set_transform(pos + Vector2(36,0), tilt, Vector2(2,2))
 	var sprite = $BossView/Knight.sprite
@@ -557,10 +617,11 @@ func draw_boss():
 			draw_texture(texture,Vector2(-114+8*i,-86-2*i),Color(slash_color,alpha))
 	draw_texture(texture, Vector2(-114,-86))
 	draw_set_transform(Vector2.ZERO)
+	if (intro or (boss_strike and hit_pending)) and sweep_age >= 0.0:
+		FX.draw(self, FX.SWORD_SLASH, pos + Vector2(-24, 8), 0.12 + sweep_age / 0.47, 2.75, true, slash_color)
 	if intro:
 		Art.gather(self,pos+Vector2(26,-76),(intro.age-Entrance.WINDUP)/0.76,slash_color)
 		Art.trail(self,pos+Vector2(-10,-66),sweep_age/0.38,slash_color)
-		intro.draw_landing(self)
 		intro.draw_impact(self)
 	elif hit_side > 0 and hit_age >= 0 and hit_age < HIT_DURATION:
 		sparks.append(pos+Vector2(-18,-82))
