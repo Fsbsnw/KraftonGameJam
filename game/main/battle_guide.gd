@@ -14,6 +14,10 @@ var page := 0
 var selected := -1
 var main
 var font: Font
+var focus_rect := Rect2()
+var focus_tween: Tween
+var glow_time := 0.0
+var mask := Node2D.new()
 
 func _ready():
 	main = get_parent()
@@ -21,6 +25,10 @@ func _ready():
 	hide()
 	size = main.size
 	z_index = 5
+	mask.show_behind_parent = true
+	mask.draw.connect(_draw_mask)
+	add_child(mask)
+	set_process(false)
 	_button(self, skip, "건너뛰기", Rect2(362,260,132,48), close)
 	_button(self, previous, "이전", Rect2(666,260,116,48), _step.bind(-1))
 	_button(self, advance, "다음  ›", Rect2(791,260,167,48), _step.bind(1))
@@ -37,17 +45,32 @@ func _button(parent, button: Button, caption: String, bounds: Rect2, action: Cal
 	parent.add_child(button)
 
 func open():
-	if main.busy or main.get_node("Result").visible:
+	if visible or main.busy or main.get_node("Result").visible:
 		return
+	glow_time = 0.0
+	focus_rect = Rect2()
+	set_process(true)
 	show()
 	_step(-TITLES.size())
 
 func close():
+	if focus_tween:
+		focus_tween.kill()
+	set_process(false)
 	hide()
 	main.preview_card(-1)
 
 func _step(delta: int):
 	page = clampi(page + delta, 0, TITLES.size()-1)
+	if focus_tween:
+		focus_tween.kill()
+	var destination := _focus()
+	if focus_rect.has_area() and focus_rect != destination:
+		focus_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		focus_tween.tween_property(self, "focus_rect", destination, 0.32 / main.tutorial_focus_speed)
+	else:
+		focus_rect = destination
+	mask.queue_redraw()
 	previous.visible = page > 0
 	finish.visible = page == Step.BOSS
 	advance.visible = not finish.visible
@@ -142,17 +165,31 @@ func _explanation() -> Array:
 	return ["제국 HP가 처음 25 이하가 되면 50으로 회복하고 보스가 나옵니다.",
 		"등장 피해는 우리 현재 HP의 %s%%. 이후 적 공격은 1.5배입니다." % percent]
 
-func _draw():
-	var r := _focus()
+func _process(delta: float):
+	var previous_tick := int(glow_time * 30)
+	glow_time += delta
+	if (focus_tween and focus_tween.is_running()) or previous_tick != int(glow_time * 30):
+		mask.queue_redraw()
+
+func _draw_mask():
+	var r := Rect2(focus_rect.position.round(), focus_rect.size.round())
 	var dim := Color("101628ae")
-	draw_rect(Rect2(0,0,size.x,r.position.y),dim)
-	draw_rect(Rect2(0,r.end.y,size.x,size.y-r.end.y),dim)
-	draw_rect(Rect2(0,r.position.y,r.position.x,r.size.y),dim)
-	draw_rect(Rect2(r.end.x,r.position.y,size.x-r.end.x,r.size.y),dim)
-	draw_rect(r,Color("472435"),false,6)
-	draw_rect(r,Color("ffd267"),false,3)
+	mask.draw_rect(Rect2(0,0,size.x,r.position.y),dim)
+	mask.draw_rect(Rect2(0,r.end.y,size.x,size.y-r.end.y),dim)
+	mask.draw_rect(Rect2(0,r.position.y,r.position.x,r.size.y),dim)
+	mask.draw_rect(Rect2(r.end.x,r.position.y,size.x-r.end.x,r.size.y),dim)
+	var wave := fposmod(glow_time / 1.4, 1.0)
+	var pulse := 0.5 - 0.5*cos(wave*TAU)
+	for i in range(10):
+		var strength := (0.48 + 0.26*pulse) * pow(1.0-i/10.0,2)
+		mask.draw_rect(r.grow(3 + 2*i), Color(1.0,0.63,0.06,strength), false, 2)
+	mask.draw_rect(r.grow(3 + roundf(21*wave)), Color(1.0,0.86,0.4,0.55*(1.0-wave)), false, 2)
+	mask.draw_rect(r,Color("ffc139"),false,4)
+	mask.draw_rect(r.grow(-2),Color("fff4bd"),false,1)
 	for corner in [r.position,r.end,Vector2(r.position.x,r.end.y),Vector2(r.end.x,r.position.y)]:
-		draw_rect(Rect2(corner-Vector2(4,4),Vector2(8,8)),Color("fff4c3"))
+		mask.draw_rect(Rect2(corner-Vector2(4,4),Vector2(8,8)),Color("fff4c3"))
+
+func _draw():
 	UI.wood(self,PANEL)
 	UI.paper(self,PANEL.grow(-12))
 	draw_texture_rect(CAPTAIN,Rect2(193,135,150,150),false)

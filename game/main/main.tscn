@@ -132,7 +132,13 @@ offset_right = 1152.0
 offset_bottom = 648.0
 color = Color(0.035, 0.05, 0.09, 0.91)
 
-[node name="Title" type="Label" parent="Result" unique_id=105014446]
+[node name="Panel" type="Control" parent="Result"]
+layout_mode = 0
+offset_right = 1152.0
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="Result/Panel" unique_id=105014446]
 layout_mode = 0
 offset_top = 184.0
 offset_right = 1152.0
@@ -141,7 +147,7 @@ theme_override_colors/font_color = Color(1, 0.8, 0.43, 1)
 theme_override_font_sizes/font_size = 44
 horizontal_alignment = 1
 
-[node name="Detail" type="Label" parent="Result" unique_id=1848546050]
+[node name="Detail" type="Label" parent="Result/Panel" unique_id=1848546050]
 layout_mode = 0
 offset_top = 290.0
 offset_right = 1152.0
@@ -149,7 +155,7 @@ offset_bottom = 344.0
 theme_override_font_sizes/font_size = 20
 horizontal_alignment = 1
 
-[node name="Retry" type="Button" parent="Result" unique_id=1887500139]
+[node name="Retry" type="Button" parent="Result/Panel" unique_id=1887500139]
 layout_mode = 0
 offset_left = 471.0
 offset_top = 375.0

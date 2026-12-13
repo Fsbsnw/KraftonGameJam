@@ -2,6 +2,7 @@ extends RefCounted
 
 const DUST = preload("res://assets/art/kingdom/Dust_01.png")
 const Art = preload("res://game/main/impact_art.gd")
+const FX = preload("res://game/main/pixel_fx.gd")
 var blast_scale := 1.0
 const RIDE := 0.55
 const STOP := 1.62
@@ -97,6 +98,8 @@ func draw_landing(canvas: Node2D) -> void:
 	# Anchor the puff to the hoof contact, independent of the rider's lunge.
 	var lunge := smoothstep(SLASH - 0.18, SLASH, LAND)
 	var ground := Vector2(roundf(front + 106 - 28*lunge) - 30, 286)
+	FX.draw(canvas, FX.HEAVY_LANDING,
+		ground, (age - LAND) / 0.48, minf(2.35, sand_scale))
 	if t >= 1 or sand_scale <= 0:
 		Art.burst(canvas,ground,(age-LAND)/0.36,blast_scale)
 		return
