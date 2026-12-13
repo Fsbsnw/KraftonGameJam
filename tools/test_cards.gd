@@ -15,120 +15,108 @@ func setup(cards: Array):
 	return b
 
 func _initialize():
-	for id in Battle.CARDS.size():
-		var sample = setup([id,C.RECRUIT])
-		var pile = sample.deck.duplicate()
-		var predicted = sample.preview(0)
-		check(sample.deck==pile and sample.hand==[id,C.RECRUIT] and sample.hp==100 and sample.enemy==100,"preview mutation %d"%id)
-		check(predicted==sample.play(0),"preview mismatch %d"%id)
 	var b = Battle.new()
 	var all = b.hand + b.deck
-	check(b.hand.size()==5 and all.size()==10 and all.count(C.CHARGE)==5 and all.count(C.RECRUIT)==3 and all.count(C.SMASH)==1 and all.count(C.LEVY)==1,"starter")
-	for pair in [[C.SMASH,C.FINISH,20],[C.FINISH,C.SMASH,16]]:
-		b = setup(pair.slice(0,2))
-		b.play(0)
-		var m = b.play(0)
-		check(m.ends and m.remaining==0 and b.enemy==100-pair[2],"exact finish")
-	b = setup([C.SUPPRESS])
-	var move = b.play(0)
-	check(move.excess==1 and move.mana==2 and move.attack==17,"suppression")
-	b = setup([C.OATH,C.VOLLEY])
-	b.enemy = 55
+	check(b.hand.size()==5 and all.size()==9 and Battle.CARDS.size()==7,"starter size")
+	for id in Battle.CARDS.size():
+		check(all.count(id)==(3 if id==C.SCOUT else 1),"starter count %d"%id)
+		b = setup([id,C.SCOUT])
+		var pile = b.deck.duplicate()
+		var prediction = b.preview(0)
+		check(b.deck==pile and b.hand==[id,C.SCOUT] and b.hp==100 and b.enemy==100,"preview mutation %d"%id)
+		check(prediction==b.play(0),"preview mismatch %d"%id)
+
+	b = setup([C.BREAKTHROUGH,C.SCOUT])
+	var m = b.play(0)
+	check(m.attack==9 and b.orb==0 and b.remaining==0 and not m.ends,"exact cost continues")
+	b = setup([C.SCOUT,C.BREAKTHROUGH,C.SCOUT])
 	b.play(0)
-	check(b.play(0).hits == [15,6,6] and not b.discard.has(C.OATH),"oath and volley")
-	b = setup([C.CHARGE,C.CHARGE,C.LOCK])
-	b.boss_active = true
-	b.hp = 16
-	b.enemy = 31
-	b.pivot = 1
-	check(b.play(0).attack==8 and b.play(0).attack==6,"re-evaluate low HP")
-	move = b.play(0)
-	check(move.excess==2 and move.attack==17 and b.enemy==0 and not move.ends,"lethal after boss")
-	b = setup([C.RECRUIT,C.RALLY])
-	b.hp=99
+	m = b.play(0)
+	check(b.enemy==80 and m.attack==17 and m.excess==1 and m.hit==18 and m.ends,"overpay")
+	b = setup([C.BREAKTHROUGH,C.SCOUT])
+	b.orb=-2
+	b.enemy=92
+	m=b.play(0)
+	check(b.enemy==75 and b.orb==1 and b.pivot==1 and not m.ends and b.penalty==1,"break saves turn")
+	check(b.play(-1).mana==1,"carry reduction")
+	b=setup([C.LEVER,C.BREAKTHROUGH,C.SCOUT])
 	b.play(0)
-	check(b.hp==100,"healing cap")
-	b.hp=40
-	b.enemy=60
-	check(b.play(0).hp==49,"rally")
-	for id in [C.LEVY,C.OATH]:
-		b=setup([id])
-		b.hp=Battle.CARDS[id][5]
-		check(not b.preview(0).valid and b.play(0).is_empty() and b.hand==[id],"HP requirement")
-	b=setup([C.LEVY])
-	b.deck.clear()
-	b.discard=[C.CHARGE]
+	m=b.play(0)
+	check(b.enemy==91 and b.orb==1 and b.pivot==1 and not m.ends,"lever setup")
+	m=b.play(-1)
+	b.counter(m)
+	check(b.pivot==1 and b.orb==-3 and b.remaining==4 and b.turn==2 and b.hand.size()==5,"persistent pivot")
+	for enemy in [100,84]:
+		b=setup([C.LEVER,C.SCOUT])
+		b.enemy=enemy
+		b.orb=0
+		b.pivot=1
+		m=b.play(0)
+		check(m.attack==9 and m.orb==1 and m.ends==(enemy==100) and m.pivot==int(enemy==84),"lever cashout")
+	for p in [-1,0,1]:
+		b=setup([C.LAST_STAND,C.SCOUT])
+		b.pivot=p
+		m=b.play(0)
+		check(m.attack==(17 if p<0 else 11) and b.pivot==maxi(p,0) and not m.ends,"last stand")
+		b=setup([C.FORTIFY])
+		b.pivot=p
+		m=b.play(0)
+		check(m.attack==5 and m.pivot==p+int(p<=0) and m.ends,"fortify and empty hand")
+	for count in [0,3,4]:
+		b=setup([C.SUPPLY])
+		b.deck.clear()
+		b.discard=[C.SCOUT]
+		b.played=count
+		m=b.play(0)
+		check(not m.ends and b.hand==[C.SCOUT] and b.discard==[C.SUPPLY] and b.remaining==(4 if count==0 else 3),"supply and fatigue")
+	b=setup([C.BREAKTHROUGH])
 	b.played=3
-	b.remaining=1
-	move=b.play(0)
-	check(not move.ends and b.remaining==1 and b.hp==95 and b.hand==[C.CHARGE] and b.discard==[C.LEVY] and b.cost(C.CHARGE)==2,"levy and fatigue")
-	b=setup([C.CUT])
-	b.enemy=80
-	move=b.play(0)
-	check(move.mana==1 and b.pivot==1 and move.swings==1,"supply cut")
-	b=setup([C.RAID])
-	b.hp=30
-	check(b.play(0).hp==35,"raid after bonus")
-	for life in [100,80]:
-		b=setup([C.BARRAGE])
-		b.enemy=life
-		b.deck.append_array([C.SMASH,C.CHARGE])
-		move=b.play(0)
-		b.counter(move)
-		check(b.hand.size()==7 and b.extra_draw==0,"barrage")
-	b=setup([C.LORD])
-	b.remaining=2
-	check(b.play(0).pivot==1,"lord")
-	b=setup([C.LORD])
-	b.remaining=1
-	check(b.play(0).pivot==0,"no lord overpay")
-	b=setup([C.LOCK,C.CHARGE])
-	b.remaining=4
-	b.pivot=1
-	b.play(0)
-	check(b.pivot==1,"lock delayed")
-	move=b.play(0)
-	b.counter(move)
-	check(b.pivot==2 and not b.locked,"lock")
-	b=setup([C.REVERSAL])
-	b.hp=10
-	b.enemy=80
-	move=b.play(0)
-	check(move.attack==41 and move.swings==2 and move.hp==20 and move.mana==3,"reversal")
+	check(b.play(0).attack==17,"fatigue included in bonus")
+	for enemy in [100,96]:
+		b=setup([C.METEOR,C.SCOUT])
+		b.enemy=enemy
+		m=b.play(0)
+		check(m.attack==21 and m.ends and m.orb==3 and m.mana==(5 if enemy==100 else 3) and m.hit==(22 if enemy==100 else 18),"meteor")
 	b=setup([C.METEOR])
-	b.enemy=45
-	move=b.play(0)
-	check(b.enemy==50 and b.boss_active and move.hit==29 and b.resolve_entrance()==10 and b.resolve_entrance()==0,"boss")
-	b.hand=[C.METEOR]
-	b.remaining=5
-	check(b.play(0).swings==0 and b.enemy==22,"no repeat")
-	b=setup([C.OATH,C.RECRUIT])
-	b.play(0)
-	b.play(0)
-	check(b.oath==9,"heal preserves oath")
-	b=setup([C.VOLLEY])
-	b.hp=90
-	b.enemy=65
-	check(b.play(0).hits==[6,6],"fixed volley count")
-	for tier in 4:
-		b=setup([C.METEOR])
-		b.remaining=[5,4,2,0][tier]
-		b.turn=2
-		move=b.play(0)
-		check(move.hit==[16,21,26,33][tier] and move.ends,"counter tier %d"%tier)
-		b.counter(move)
-		check(b.enemy==(78 if tier==2 else 72) and b.pivot==[1,0,0,-1][tier] and b.remaining==(5 if tier==3 else 3),"tier effects")
-	b=setup([C.CHARGE])
+	b.hp=60
+	b.enemy=90
 	b.pivot=3
-	b.enemy=45
-	move=b.play(0)
-	check(move.attack==9 and move.mana==1,"max pivot")
-	b.counter(move)
-	check(b.hp==88 and b.pivot==2,"advantage heal and pressure")
-	b=setup([C.OATH])
-	b.hp=7
-	move=b.play(0)
-	b.counter(move)
-	check(b.hp==0 and b.turn==1,"defeat")
+	b.orb=3
+	b.played=4
+	m=b.play(0)
+	check(m.attack==24 and m.orb==10 and m.excess==7 and m.pivot==3 and m.mana==7 and m.hit==27,"stack, cap, overflow")
+	b.counter(m)
+	check(b.hp==33 and b.pivot==0 and b.orb==-4 and b.penalty==0,"dark meteor + friendly break")
+	b=setup([C.LEVER,C.SUPPLY])
+	b.hp=10
+	check(b.play(0).attack==0 and b.play(0).attack==0,"no bonuses on utility")
+	b=setup([C.SCOUT,C.SCOUT])
+	b.enemy=28
+	b.hp=80
+	b.orb=0
+	m=b.play(0)
+	check(m.summons and m.enemy==50 and m.entrance_damage==8 and m.ends and m.excess==1 and m.hit==20,"entrance forces counter")
+	check(b.hp==80 and b.pivot==1 and b.resolve_entrance()==8 and b.hp==72 and b.pivot==0 and b.resolve_entrance()==0,"delayed entrance")
+	b.counter(m)
+	check(b.hp==52 and b.pivot==0,"boss multiplier")
+	b=setup([C.METEOR,C.SCOUT])
+	b.enemy=26
+	b.hp=10
+	b.pivot=3
+	b.orb=-4
+	m=b.play(0)
+	check(m.summons and not m.ends and m.hit==20 and b.enemy==50,"boss before counter")
+	b.resolve_entrance()
+	b.enemy=3
+	m=b.play(0)
+	check(not m.summons and not m.ends and b.enemy==0,"no counter after lethal")
+	b=setup([C.METEOR])
+	b.turn=12
+	b.pivot=-2
+	b.orb=-2
+	b.boss_active=true
+	m=b.play(0)
+	check(m.hit==45 and m.counter_pivot==-3,"boss pressure and no turn scaling")
+	check(Battle.breaks(76,25)==3 and Battle.breaks(75,51)==0,"threshold crossings")
 	print("Card checks failed: ",failed)
 	quit(int(failed!=0))

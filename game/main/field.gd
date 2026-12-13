@@ -12,6 +12,8 @@ var sparks := PackedVector2Array()
 
 const Ruins = preload("res://game/main/castle_art.gd")
 var castle_stage = [0,0]
+var previous_hp := [100,100]
+@onready var audio = get_node("/root/SoundDesk")
 var previous_stage = [0,0]
 var collapse_age = [1.0,1.0]
 const TROOP_SCALE = 260.0 / 168.0
@@ -70,13 +72,25 @@ var screen_cut := ColorRect.new()
 
 func summon_boss(duration: float):
 	intro = Entrance.new(lerpf(100,1052,game.territory()), duration)
+	audio.cue(42)
 	hud.hide()
 	queue_redraw()
 
 func _advance_intro(delta: float):
 	var previous := intro.age
 	intro.age += delta
+	if previous < Entrance.RIDE and intro.age >= Entrance.RIDE:
+		audio.cue(47)
+		for step in 5:
+			audio.cue(46,0,step*0.195)
+	if previous < Entrance.STOP and intro.age >= Entrance.STOP:
+		audio.cue(43)
+		audio.cue(44,0,0.16)
+	if previous < Entrance.LAND and intro.age >= Entrance.LAND:
+		audio.cue(45)
+		audio.cue(48)
 	if previous < intro.hit_time and intro.age >= intro.hit_time:
+		audio.cue(49)
 		entrance_hit.emit()
 	intro.frame_field(self)
 	intro.update_cut(self, screen_cut)
@@ -134,8 +148,13 @@ func _process(delta):
 		$BossView.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	for team in 2:
 		var life = game.hp if team == 0 else game.enemy
+		if previous_hp[team] != life:
+			audio.damage(previous_hp[team],life)
+			previous_hp[team] = life
 		var stage = Ruins.stage_for_hp(life)
 		if stage != castle_stage[team]:
+			if stage > castle_stage[team]:
+				audio.castle(stage)
 			previous_stage[team] = castle_stage[team]
 			castle_stage[team] = stage
 			collapse_age[team] = 0.0
@@ -143,7 +162,21 @@ func _process(delta):
 			collapse_age[team] += delta
 	var previous_frame = int(elapsed * 60)
 	elapsed += delta
+	if audio.enabled and not intro and action_left <= 0 and not advancing and game.hp > 0 and game.enemy > 0:
+		# One representative fighter per rank, never a sound per sprite or draw call.
+		if int((elapsed-delta)/3.56) != int(elapsed/3.56):
+			audio.cue(13,-14)
+			audio.cue(15,-14,0.24)
+		if maxi(game.hp,game.enemy)>25 and int((elapsed-delta+1.61)/3.75) != int((elapsed+1.61)/3.75):
+			audio.cue(16,-14)
+			audio.cue(17,-14,0.19)
+		if maxi(game.hp,game.enemy)>50 and int((elapsed-delta+2.62)/4.83) != int((elapsed+2.62)/4.83):
+			audio.cue(18,-14)
 	action_left = maxf(0, action_left - delta)
+	if not advancing and absf(goal-boundary) > 5.0 and not intro and game.hp > 0 and game.enemy > 0:
+		audio.cue(21 if goal > boundary else 22)
+		audio.cue(40,-3)
+		audio.cue(24,-3,0.12)
 	advancing = not is_equal_approx(goal,boundary)
 	hud.sync(self, delta)
 	ground.sync(elapsed)
@@ -155,6 +188,7 @@ func _process(delta):
 		queue_redraw()
 
 func meteor(side):
+	audio.cue(30,0,0.18)
 	target = side
 	strike = Vector2(clampf(boundary+side*100,100,1052),238)
 	impact = 0.68

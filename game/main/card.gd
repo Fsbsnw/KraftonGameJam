@@ -63,9 +63,9 @@ func update_card(id: int, amount: int, fatigue: bool, hovered: bool, valid: bool
 	grade = Battle.GRADES[Battle.grade(id)]
 	row = Battle.grade(id)
 	match id:
-		Battle.Card.RECRUIT, Battle.Card.RALLY: badge = Badge.DEFENSE
-		Battle.Card.LEVY, Battle.Card.OATH, Battle.Card.LORD: badge = Badge.BUFF
-		Battle.Card.METEOR, Battle.Card.LOCK, Battle.Card.REVERSAL: badge = Badge.MAGIC
+		Battle.Card.FORTIFY, Battle.Card.LAST_STAND: badge = Badge.DEFENSE
+		Battle.Card.SUPPLY: badge = Badge.BUFF
+		Battle.Card.METEOR, Battle.Card.LEVER: badge = Badge.MAGIC
 		_: badge = Badge.ATTACK
 	accessibility_name = grade + " " + title + "  " + " ".join(lines)
 	set_raised(hovered)
@@ -81,11 +81,9 @@ func show_enemy_move(move, pivot_change):
 	badge = Badge.MAGIC if move.tier == 3 else Badge.ATTACK
 	lines = ["피해 %d" % move.hit]
 	if pivot_change:
-		lines.append("과반선 %d" % pivot_change)
-	if move.counter_heal:
-		lines.append("적 회복 %d" % move.counter_heal)
-	if move.tier == 3:
-		lines.append("다음 마력 +2")
+		lines.append("중심점 %d" % pivot_change)
+	if move.next_orb != -3:
+		lines.append("다음 구슬 %+d" % move.next_orb)
 	queue_redraw()
 
 func set_raised(active: bool):
@@ -136,9 +134,12 @@ func _draw():
 	draw_texture_rect(ICONS[icon_index],Rect2(39,24,60,60),false)
 	label_at(21,str(price),Color.WHITE,18,-4,39,3)
 	var tucked := compact and not raised and z_index == 0
-	label_at(103,title,Color("fffbe4"),14 if tucked else 16,-16 if tucked else 0,138,3)
+	label_at(103,title,Color("fffbe4"),14 if tucked or title.length() >= 8 else 16,-16 if tucked else 0,138,3)
 	var ink = UI.INK if row < 2 else Color("fff2d2")
 	for i in lines.size():
-		label_at(137 - (lines.size()-1)*7 + i*14,lines[i],ink,13 if lines.size()>1 else 16)
+		var px := 13 if lines.size()>1 else 16
+		while px > 11 and get_theme_default_font().get_string_size(lines[i],HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > 106:
+			px -= 1
+		label_at(137 - (lines.size()-1)*7 + i*14,lines[i],ink,px)
 	if not playable:
-		label_at(61,"체력 부족",Color("ffdddd"),15,0,138,5)
+		label_at(61,"사용 불가",Color("ffdddd"),15,0,138,5)

@@ -56,7 +56,7 @@ func animate_track():
 	slide = create_tween().set_parallel()
 	motion_time = 0.0
 	slide.tween_property(self, "motion_time", Marker.DURATION, Marker.DURATION)
-	slide.tween_property(self, "shown_orb", float(game.orb), Marker.TRAVEL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	slide.tween_property(self, "shown_orb", float(clampi(game.orb,-6,6)), Marker.TRAVEL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	slide.tween_property(self, "shown_pivot", float(game.pivot), Marker.TRAVEL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	slide.chain().tween_callback(queue_redraw)
 
@@ -188,47 +188,36 @@ func track():
 		if forecast.pivot != game.pivot:
 			pivot_marker.preview(self, point(forecast.pivot) + FOOT, elapsed)
 		if forecast.orb != game.orb:
-			orb_marker.preview(self, point(forecast.orb), elapsed)
+			orb_marker.preview(self, point(clampi(forecast.orb,-6,6)), elapsed)
 	pivot_marker.draw(self, point(shown_pivot) + FOOT, motion_time)
 	orb_marker.draw(self, point(shown_orb), motion_time)
 	mana_counter(71,maxi(0,game.remaining),false)
-	mana_counter(1037,maxi(0,-game.remaining),true)
+	mana_counter(1037,maxi(0,game.orb-game.pivot),true)
 
 func forecast_panel():
-	if not hover and not (game.oath or game.extra_draw or game.locked or game.penalty):
+	if not hover and not game.penalty:
 		return
 	var status := PackedStringArray()
-	if game.oath:
-		status.append("첫 타 +%d" % game.oath)
-	if game.extra_draw:
-		status.append("다음 턴 +%d장" % game.extra_draw)
-	if game.locked:
-		status.append("과반선 고정")
 	if game.penalty:
 		status.append("적 마력 −%d" % game.penalty)
-	if status.is_empty():
-		if game.territory() <= 0.4:
-			status.append("열세 · 타격 +2")
-		elif game.territory() >= 0.6:
-			status.append("우세 · 턴 시작 회복")
+	if game.territory() <= 0.4:
+		status.append("열세 +2")
+	if game.pivot == 3:
+		status.append("피해 +1")
 	if not status.is_empty():
 		txt(4,495,206," · ".join(status.slice(0,2)),GOLD,14)
-	if not forecast or not hover:
+	if not forecast or not hover or not forecast.valid:
 		return
 	var m = forecast
 	var action := "계속 행동"
 	var detail := "남은 마력 %d" % m.remaining
 	var tint := BLUE
-	if not m.valid:
-		action = "사용 불가"
-		detail = "체력 1 이상 필요"
-		tint = RED
-	elif not m.enemy:
+	if not m.enemy:
 		action = "승리"
 		detail = "반격 없음"
 		tint = GOLD
 	elif m.ends:
-		action = "0점 종료" if m.remaining == 0 else "턴 종료"
+		action = "턴 종료"
 		if m.excess:
 			action = "마력 초과 +%d" % m.excess
 		detail = "적 마력 %d · 반격 %d" % [m.mana,m.hit]
@@ -237,16 +226,14 @@ func forecast_panel():
 	txt(944,476,198,detail,WHITE,15)
 	if m.valid:
 		txt(944,501,198,"남는 HP %d" % m.survival if m.survival else "패배 예상",WHITE if m.survival else RED,16)
-		var effect := "피해 %d" % m.attack if m.attack else "내 HP %+d" % (m.hp-game.hp)
-		if m.hits.size() > 1:
-			effect += " · %d회" % m.hits.size()
+		var effect := "피해 %d" % m.attack if m.attack else "중심점 +1"
+		if m.id == game.Card.SUPPLY:
+			effect = "마력 +1 · 1장 뽑기"
 		if m.summons:
-			effect = "보스 등장 · HP −%d" % m.entrance_damage
-		elif m.attack and m.hp > game.hp:
-			effect += " · 회복 %d" % (m.hp-game.hp)
+			effect = "피해 %d · 보스 −%d HP" % [m.attack,m.entrance_damage]
 		txt(4,453,206,effect,GOLD,16)
 		if m.swings:
-			txt(4,475,206,"스윙 ×%d" % m.swings,WHITE,15)
+			txt(4,475,206,"브레이크 ×%d" % m.swings,WHITE,15)
 
 func _draw():
 	if game:

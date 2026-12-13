@@ -15,3 +15,4 @@ assets/art/castle/smoke-*.png,성에서 날리는 연기 5종,프로젝트 제�
 assets/art/castle/burst-*.png,석재 목재 파편과 먼지 9프레임,프로젝트 제작,Pixelcore 0.2.0,Project original,Pixelcore 도구 사용,게임용 절차 생성
 assets/art/castle/ember-*.png,파손 지점 잔불 12프레임,프로젝트 제작,Pixelcore 0.2.0,Project original,Pixelcore 도구 사용,게임용 절차 생성
 assets/art/card_ui/atlas.png,카드 전면 4종과 왕실 뒷면 및 배지,사용자 제공,tiny-swords-card-ui-pack.zip,별도 라이선스 미기재,크레딧 조건 미기재,사용자 요청으로 프로젝트에 적용. 외부 배포 전 권리 확인
+game/main/sound_catalog.json,사운드 68종 로컬 청취 후보,원본별 제공자 상이,D:/AudioResources/Source/Audio,로컬 미리듣기 허용,경로의 원본 팩 이름 참조,검수 전용. 원본 파일 미포함. 배포 전 개별 이용 조건 확인

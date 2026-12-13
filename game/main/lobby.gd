@@ -6,7 +6,20 @@ extends Control
 
 
 func _ready() -> void:
+	var sound = get_node("/root/SoundDesk")
+	sound.set_music_level(video.volume)
+	sound.begin(true)
+	if sound.enabled:
+		var review := Button.new()
+		review.text = "사운드 검수  F3"
+		review.pressed.connect(sound.menu.toggle)
+		$Options/Rows.add_child(review)
+		$Options/Rows/VolumeLabel.text = "로비 음량"
+		volume.accessibility_name = "로비 음량"
+	for b in [$Start,$Settings,fullscreen]:
+		sound.wire(b)
 	volume.value = video.volume
+	volume.value_changed.connect(sound.set_music_level)
 	volume.value_changed.connect(func(value: float):
 		video.volume = value
 	)

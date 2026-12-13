@@ -40,6 +40,7 @@ var replay_requested := false
 var previewing := false
 var hand_tween: Tween
 @onready var field = $Field
+@onready var sound = get_node("/root/SoundDesk")
 var guide := preload("res://game/main/battle_guide.gd").new()
 
 func _ready():
@@ -57,6 +58,9 @@ func _ready():
 	$Result/Title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	field.game = game
 	add_child(guide)
+	sound.begin(false)
+	for b in [$End,$Result/Retry,guide.skip,guide.advance,guide.finish,guide.previous]:
+		sound.wire(b)
 	pile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pile.position = DECK_CENTER
 	pile.draw.connect(draw_pile)
@@ -140,6 +144,7 @@ func deal_hand(first: int):
 	deal_finished.emit()
 
 func take_from_pile():
+	sound.cue(7)
 	pending_draws -= 1
 	pile.queue_redraw()
 
@@ -194,6 +199,8 @@ func update_hand(animated = true, first_draw = -1):
 func show_preview(index):
 	if busy or $Result.visible or guide.visible:
 		return
+	if index >= 0 and index < game.hand.size():
+		sound.cue(3)
 	preview_card(index)
 
 func preview_card(index):
@@ -208,6 +215,7 @@ func preview_card(index):
 func reveal_action(move, index := -1):
 	var overlay = $EnemyAction
 	var player := index >= 0
+	sound.cue(4 if player else 9)
 	var card = buttons[index] if player else $EnemyAction/Card
 	$EnemyAction/Card.visible = not player
 	card.pivot_offset = card.size * 0.5
@@ -241,6 +249,7 @@ func reveal_action(move, index := -1):
 	tween.parallel().tween_property(card,"rotation",0.0,0.24)
 	tween.parallel().tween_property(overlay,"modulate:a",1.0,0.12)
 	tween.tween_interval(0.32 if player else 1.0)
+	tween.tween_callback(sound.cue.bind(5 if player else 10))
 	tween.tween_property(card,"position",destination,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.parallel().tween_property(card,"scale",Vector2.ZERO,0.15)
 	tween.parallel().tween_property(overlay,"modulate:a",0.0,0.15)
@@ -303,7 +312,10 @@ func play_boss_entrance(preview := false):
 		button.show()
 
 func commit(index):
-	if busy or guide.visible or $Result.visible or not game.can_play(index):
+	if busy or guide.visible or $Result.visible:
+		return
+	if not game.can_play(index):
+		sound.cue(6)
 		return
 	busy = true
 	var kept: int = game.hand.size() - int(index >= 0)
@@ -313,13 +325,16 @@ func commit(index):
 		button.disabled = true
 	if index >= 0:
 		await reveal_action(game.preview(index), index)
+	var before = sound.snapshot(game)
 	var move = game.play(index)
+	sound.on_action(game,before,move)
 	field.animate_track()
 	if move.attack:
 		field.react("attack", "hit")
 		shake_camera()
 		for hit in range(1,move.hits.size()):
-			await get_tree().create_timer(0.21).timeout
+			await get_tree().create_timer(0.21,false).timeout
+			sound.cue(14)
 			field.react("attack", "hit")
 			shake_camera()
 	field.forecast = move
@@ -333,10 +348,12 @@ func commit(index):
 	if move.summons:
 		await play_boss_entrance()
 	elif move.ends or not game.enemy:
-		await get_tree().create_timer(0.78).timeout
+		await get_tree().create_timer(0.78,false).timeout
 	if move.ends and game.hp > 0:
 		await reveal_action(move)
+		before = sound.snapshot(game)
 		game.counter(move)
+		sound.on_action(game,before,move,true)
 		field.react("hit", "attack")
 		field.animate_track()
 		shake_camera()
@@ -344,8 +361,9 @@ func commit(index):
 			field.meteor(-1)
 		field.forecast = game.preview()
 		field.queue_redraw()
-		await get_tree().create_timer(0.52).timeout
+		await get_tree().create_timer(0.52,false).timeout
 	if not game.enemy or not game.hp:
+		sound.finish(game.enemy==0)
 		$Result/Title.text = "아르카디아 승리" if game.enemy==0 else "발하임의 승리"
 		$Result/Detail.text = "%d턴   ·   왕국 HP %d    /    제국 HP %d"%[game.turn,game.hp,game.enemy]
 		$Result.show()
