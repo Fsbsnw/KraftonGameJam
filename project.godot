@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 [autoload]
 
 SoundDesk="*res://game/main/sound_desk.gd"
+BattleMusic="*res://game/main/battle_music.tscn"
 
 [display]
 

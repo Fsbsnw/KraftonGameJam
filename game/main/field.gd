@@ -1,7 +1,11 @@
 extends Node2D
 
+const Art = preload("res://game/main/impact_art.gd")
+
 const HIT_DURATION := 0.36
 const STRIKE_DELAY := 0.15
+var windup_time := STRIKE_DELAY
+var meteor_scale := 1.0
 var hit_age := 1.0
 var hit_side := 0
 var hit_count := 0
@@ -60,7 +64,25 @@ var ground := preload("res://game/main/battle_ground.gd").new()
 var game
 var forecast
 var hover = false
-var impact = 0.0
+signal contact(profile: Vector3)
+signal hit_finished
+signal landed
+var flash := ColorRect.new()
+var flash_strength := 0.72
+var rank_delay := 0.035
+var slash_color := Color("ff4729")
+var rock_color := Color("ff983b")
+var hit_profile := Vector3.ZERO
+var hit_kind := Art.Kind.NORMAL
+var hit_pending := false
+var stop_left := 0.0
+var flash_age := 1.0
+var cast_left := 0.0
+var meteor_overlay := Node2D.new()
+var fall_time := 0.7
+var impact := 0.0
+var spark_times := PackedFloat32Array()
+var waiting_boss := false
 var target = 0
 var boundary = 576.0
 var strike = Vector2.ZERO
@@ -70,9 +92,10 @@ signal entrance_finished
 var intro: Entrance
 var screen_cut := ColorRect.new()
 
-func summon_boss(duration: float):
-	intro = Entrance.new(lerpf(100,1052,game.territory()), duration)
+func summon_boss(duration: float, delay := 0.0):
 	audio.cue(42)
+	waiting_boss = false
+	intro = Entrance.new(lerpf(100,1052,game.territory()), duration, delay)
 	hud.hide()
 	queue_redraw()
 
@@ -107,8 +130,14 @@ func animate_track():
 	hud.animate_track()
 
 func _ready():
+	Art.prepare()
 	add_child(ground)
 	hud.font = get_parent().get_theme_default_font()
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.material = ShaderMaterial.new()
+	flash.material.shader = preload("res://game/main/impact_frame.gdshader")
+	flash.hide()
+	add_child(flash)
 	add_child(hud)
 	screen_cut.hide()
 	screen_cut.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -116,8 +145,15 @@ func _ready():
 	screen_cut.material = ShaderMaterial.new()
 	screen_cut.material.shader = preload("res://game/main/screen_cut.gdshader")
 	add_child(screen_cut)
+	meteor_overlay.z_index = 10
+	meteor_overlay.hide()
+	meteor_overlay.draw.connect(draw_meteor_cast)
+	add_child(meteor_overlay)
 
-func react(player: String, empire: String):
+func react(player: String, empire: String, kind := Art.Kind.NORMAL, profile := Vector3.ZERO, delay := 0.0):
+	hit_kind = kind
+	hit_profile = profile
+	hit_pending = true
 	motions = [player, empire]
 	action_left = ACTION_TIME
 	# HP is already settled here. Keep the pre-hit ranks through the impact.
@@ -125,20 +161,94 @@ func react(player: String, empire: String):
 	hit_count = visible_counts[0 if hit_side < 0 else 1]
 	boss_strike = hit_side < 0 and (intro != null or game.boss_active)
 	boss_target = hit_side > 0 and game.boss_active and not game.enemy
-	hit_age = 0.0 if intro else -STRIKE_DELAY
+	windup_time = maxf(0.01, STRIKE_DELAY + delay) if boss_strike else STRIKE_DELAY
+	hit_age = -windup_time
+	if kind == Art.Kind.METEOR or intro:
+		begin_contact()
+
+func begin_contact():
+	hit_age = 0.0
+	stop_left = clampf(hit_profile.x,0,0.4)
+	if hit_kind == Art.Kind.METEOR:
+		impact = 0.58
+	else:
+		strike = Vector2(boundary+hit_side*36,238)
+	contact.emit(hit_profile)
+	if hit_kind >= Art.Kind.BREAK and flash_strength > 0:
+		flash_age = 0.0
+		flash.material.set_shader_parameter("strength",flash_strength)
+		flash.material.set_shader_parameter("slash",slash_color)
+		flash.material.set_shader_parameter("contact",(transform*strike)/Vector2(1152,648))
+		flash.material.set_shader_parameter("step_id",0)
+		flash.scale = Vector2.ONE/scale
+		flash.position = (-position+Vector2(-32,84 if intro else 74))*flash.scale
+		flash.size = Vector2(1216,480 if intro else 282)
+		flash.show()
+	queue_redraw()
+
+func hit_end() -> float:
+	return HIT_DURATION + (3*rank_delay if boss_strike else 0.0)
+
+func cast_meteor(side: int, duration: float, color: Color, size_multiplier := 1.0):
+	meteor_scale = size_multiplier
+	target = side
+	rock_color = color
+	strike = Vector2(clampf(boundary+side*100,100,1052),238)
+	fall_time = duration
+	cast_left = duration
+	meteor_overlay.show()
+	meteor_overlay.queue_redraw()
+	await landed
+	audio.cue(30)
+
+func draw_meteor_cast():
+	var progress := 1.0-cast_left/fall_time
+	var darkness := smoothstep(0,0.46,progress)*(1.0-smoothstep(0.82,1,progress))
+	meteor_overlay.draw_set_transform_matrix(meteor_overlay.get_global_transform_with_canvas().affine_inverse())
+	meteor_overlay.draw_rect(get_viewport_rect().grow(2),Color(0,0,0,darkness))
+	meteor_overlay.draw_set_transform(Vector2.ZERO)
+	Art.meteor(meteor_overlay,strike,-0.7*cast_left/fall_time,rock_color,meteor_scale)
+
+func update_effects(delta: float) -> bool:
+	if flash.visible:
+		flash_age += delta
+		if flash_age >= 0.05:
+			flash.hide()
+		else:
+			flash.material.set_shader_parameter("step_id",floori(flash_age*60))
+	if stop_left > 0:
+		stop_left = maxf(0,stop_left-delta)
+		return true
+	if cast_left > 0:
+		cast_left = maxf(0,cast_left-delta)
+		meteor_overlay.queue_redraw()
+		if cast_left == 0:
+			meteor_overlay.hide()
+			landed.emit()
+			return true
+	if hit_pending:
+		var previous := hit_age
+		hit_age += delta
+		queue_redraw()
+		if previous < 0 and hit_age >= 0:
+			begin_contact()
+			return true
+		if hit_age >= maxf(hit_end(),0.58 if hit_kind==Art.Kind.METEOR else 0):
+			hit_pending = false
+			hit_finished.emit()
+	return false
 
 func _process(delta):
 	if not game:
 		return
-	if hit_age < HIT_DURATION:
-		hit_age += delta
-		queue_redraw()
+	if update_effects(delta):
+		return
 	if intro:
 		_advance_intro(delta)
 	if intro:
 		delta *= intro.motion_speed()
 	var goal = lerpf(100,1052,game.territory())
-	if (intro or game.boss_active) and game.enemy > 0:
+	if (intro or game.boss_active) and not waiting_boss and game.enemy > 0:
 		var swing = 1.0-action_left/ACTION_TIME if motions[1]=="attack" and action_left>0 else 0.0
 		if intro:
 			swing = intro.swing()
@@ -187,12 +297,6 @@ func _process(delta):
 		boundary = move_toward(boundary,goal,delta*650)
 		queue_redraw()
 
-func meteor(side):
-	audio.cue(30,0,0.18)
-	target = side
-	strike = Vector2(clampf(boundary+side*100,100,1052),238)
-	impact = 0.68
-
 var formation_seed := RandomNumberGenerator.new().randi()
 var arrows: Array[Vector2] = []
 
@@ -216,6 +320,8 @@ func draw_sparks(center: Vector2, age: float, index: int, small := false):
 		draw_line(center-arm.orthogonal(),center+arm.orthogonal(),flash,3)
 	for i in count:
 		var dir := Vector2.RIGHT.rotated(i*TAU/count+index*1.73)
+		if not small:
+			dir = (dir+Vector2(hit_side*0.66,-0.22)).normalized()
 		var reach := radius*(0.72+0.14*((i+index)%4))
 		var tip := center+dir*(4+reach*sqrt(t))+Vector2.DOWN*radius*0.65*t*t
 		var ink := flash if i%2 else Color(1,0.64,0.18,1.0-t*t)
@@ -244,6 +350,8 @@ func draw_split(sheet: Texture2D, frame: int, extent: float, tint: Color, amount
 	draw_line(a,b,Color(1,1,0.85,amount),2)
 
 func soldier(pos: Vector2, side: int, index: int, removed: bool):
+	var delay := minf(3,floorf(index/3.0))*rank_delay if (boss_strike or intro != null) and side<0 else 0.0
+	var local_age := hit_age-delay
 	var team = 0 if side < 0 else 1
 	var role = role_for(index)
 	var motion = motions[team]
@@ -261,9 +369,7 @@ func soldier(pos: Vector2, side: int, index: int, removed: bool):
 		if intro.age >= intro.hit_time and action_left > 0 and motion == "hit":
 			sheet = HIT_POSES[role][team]
 			phase = progress * sheet.get_width() / sheet.get_height()
-			pos.x -= 18.0 * sin(PI * sqrt(progress))
-			if progress < 0.24:
-				tint = Color(1.8, 0.82, 0.82)
+
 	elif action_left > 0 and motion == "attack":
 		sheet = STRIKING[role][team]
 		phase = progress * sheet.get_width() / sheet.get_height()
@@ -305,30 +411,34 @@ func soldier(pos: Vector2, side: int, index: int, removed: bool):
 				var end := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
 				arrows.append_array([start, end, Vector2((shot - 0.60) / 0.70, 48 + rhythm % 32)])
 			elif shot >= 1.30 and shot < 1.44:
-				var contact := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
-				draw_sparks(contact,shot-1.30,index,true)
+				var arrow_tip := Vector2(boundary - side * (22 + rhythm % 35), 182 + (rhythm % 3) * 67)
+				draw_sparks(arrow_tip,shot-1.30,index,true)
 	if not intro and action_left > 0 and motion == "hit":
-		var recoil = clampf((progress - 0.34) * 2.0, 0, 1)
+		var recoil = clampf(local_age*5.0, 0, 1)
 		pos.x += side * sin(recoil * PI) * 10
 		if recoil > 0 and recoil < 0.45:
 			tint = Color(1.8, 0.82, 0.82)
-	if side == target and impact > 0 and absf(pos.x - strike.x) < 180 and not (boss_strike and side < 0 and hit_age < HIT_DURATION):
-		var t = maxf(0, 0.48 - impact)
+	if boss_strike and side < 0 and local_age >= 0 and local_age < HIT_DURATION:
+		pos.x -= 19*sin(PI*sqrt(local_age/HIT_DURATION))
+		if local_age < 0.065:
+			tint = Color(3.5,3.5,3.5)
+	if side == target and impact > 0 and absf(pos.x - strike.x) < 180:
+		var t = clampf(0.58-impact,0,0.48)
 		var power = 1.0 - absf(pos.x - strike.x) / 240.0
-		pos += Vector2(side*165*t, 860*t*(t-0.48))*power
+		pos += Vector2(side*26*sin(PI*t/0.48), 860*t*(t-0.48))*power
 		angle = side*TAU*t/0.48
 	var frame_size = sheet.get_height()
 	var frame = int(phase) % floori(float(sheet.get_width()) / frame_size)
 	draw_set_transform(pos.round(),angle,Vector2(-side,1))
 	var extent = roundf(frame_size * 40.0 * TROOP_SCALE / 192.0)
-	var struck := side == hit_side and hit_age >= 0 and hit_age < HIT_DURATION
+	var struck := side == hit_side and local_age >= 0 and local_age < HIT_DURATION
 	if removed:
-		tint.a = 1.0-smoothstep(0.14,HIT_DURATION,hit_age)
+		tint.a = 1.0-smoothstep(0.14,HIT_DURATION,local_age)
 	var cut := 0.0
-	if side < 0 and intro and intro.age >= Entrance.CUT_START and intro.age < intro.hit_time:
-		cut = smoothstep(Entrance.CUT_START,Entrance.SLASH+0.07,intro.age)
+	if side < 0 and intro and intro.age >= intro.cut_start and intro.age < intro.hit_time:
+		cut = smoothstep(0.0,0.13,intro.age-intro.cut_start-delay)
 	elif struck and boss_strike:
-		cut = (1.0 if intro else smoothstep(0,0.055,hit_age))*(1.0-smoothstep(0.16,HIT_DURATION,hit_age))
+		cut = (1.0 if intro else smoothstep(0,0.055,local_age))*(1.0-smoothstep(0.16,HIT_DURATION,local_age))
 	if cut > 0:
 		draw_split(sheet,frame,extent,tint,cut)
 	else:
@@ -337,6 +447,7 @@ func soldier(pos: Vector2, side: int, index: int, removed: bool):
 	draw_set_transform(Vector2.ZERO)
 	if struck:
 		sparks.append(pos+Vector2(-side*7,-21).rotated(angle))
+		spark_times.append(local_age)
 	elif clash >= 0:
 		draw_sparks(pos+Vector2(-side*19,-21),clash,index,true)
 
@@ -372,6 +483,7 @@ func draw_volley():
 func battlefield():
 	arrows.clear()
 	sparks.clear()
+	spark_times.clear()
 	# Include the cut shader's overscan and the longest spear beyond each pivot.
 	var zoomed := intro != null and intro.age >= Entrance.STOP and intro.age < intro.return_time
 	var left := -position.x/scale.x - 120.0
@@ -384,11 +496,11 @@ func battlefield():
 		var life = game.hp if side<0 else game.enemy
 		var count = ceili(life*0.12)
 		visible_counts[0 if side < 0 else 1] = count
-		var drawn: int = maxi(count,hit_count) if side == hit_side and hit_age < HIT_DURATION else count
+		var drawn: int = maxi(count,hit_count) if side == hit_side and hit_age < hit_end() else count
 		var span = boundary-100 if side<0 else 1052-boundary
 		var depth := clampf(span - 129, 125, 338)
 		for row in 3:
-			var clearing: bool = side == 1 and game.boss_active and row == 1
+			var clearing: bool = side == 1 and game.boss_active and not waiting_boss and row == 1
 			if clearing and not (intro and hit_side == 1 and hit_age < HIT_DURATION):
 				continue
 			for i in range(row,drawn,3):
@@ -409,24 +521,21 @@ func battlefield():
 				if intro and side > 0:
 					var lane := row - 1 if row != 1 else (1 if i % 2 else -1)
 					pos += Vector2(32, lane * (76 if row == 1 else 32)) * intro.clear_path()
-				if zoomed and (pos.x < left or pos.x > right) and hit_age >= HIT_DURATION:
+				if zoomed and (pos.x < left or pos.x > right) and hit_age >= hit_end():
 					continue
 				soldier(pos,side,i,clearing or i>=count)
 	draw_volley()
-	if (intro or game.boss_active) and (game.enemy > 0 or (boss_target and hit_age < HIT_DURATION)):
+	if (intro or game.boss_active) and not waiting_boss and (game.enemy > 0 or (boss_target and hit_age < HIT_DURATION)):
 		draw_boss()
 	if impact>0:
-		var pos = strike+Vector2(360*target,-650)*maxf(0,impact-0.48)
-		var color = Color("b294ff") if target<0 else Color("ff993e")
-		if impact>0.48:
-			draw_line(pos,pos+Vector2(42*target,-74),color,19,true)
-			draw_circle(pos,17,GOLD)
-		else:
-			var t = 0.48-impact
-			draw_arc(pos,12+t*185,0,TAU,58,Color(color,impact*2),5,true)
-			for i in 18:
-				var v = Vector2.RIGHT.rotated(i*TAU/18)*t*(120+i%4*42)
-				draw_circle(pos+v,impact*9,color)
+		Art.meteor(self,strike,0.58-impact,rock_color,meteor_scale)
+	if hit_pending and hit_age>=0 and hit_kind>=Art.Kind.HEAVY:
+		Art.debris(self,strike+Vector2(0,28),hit_age/minf(0.44,hit_end()),hit_side)
+	if hit_pending and hit_age<0 and not intro:
+		var hand := Vector2(boundary+98,210) if boss_strike else Vector2(boundary-hit_side*18,218)
+		Art.gather(self,hand,1+hit_age/windup_time,slash_color)
+	if boss_strike and hit_pending and not intro:
+		Art.trail(self,Vector2(boundary+92,215),hit_age/0.31,slash_color)
 
 func draw_boss():
 	var pos := Vector2(minf(boundary+106,1040),286).round()
@@ -440,13 +549,22 @@ func draw_boss():
 	# Rotate about the hind hooves so they stay planted during the halt.
 	draw_set_transform(pos + Vector2(36,0), tilt, Vector2(2,2))
 	var sprite = $BossView/Knight.sprite
-	draw_texture(sprite if sprite else $BossView.get_texture(), Vector2(-114,-86))
+	var texture: Texture2D = sprite if sprite else $BossView.get_texture()
+	var sweep_age: float = intro.age-intro.cut_start if intro else hit_age
+	if (intro or (boss_strike and hit_pending)) and sweep_age>=0 and sweep_age<0.21:
+		for i in [2,1]:
+			var alpha: float = (1.0-sweep_age/0.21)*(0.30/i)
+			draw_texture(texture,Vector2(-114+8*i,-86-2*i),Color(slash_color,alpha))
+	draw_texture(texture, Vector2(-114,-86))
 	draw_set_transform(Vector2.ZERO)
 	if intro:
+		Art.gather(self,pos+Vector2(26,-76),(intro.age-Entrance.WINDUP)/0.76,slash_color)
+		Art.trail(self,pos+Vector2(-10,-66),sweep_age/0.38,slash_color)
 		intro.draw_landing(self)
 		intro.draw_impact(self)
 	elif hit_side > 0 and hit_age >= 0 and hit_age < HIT_DURATION:
 		sparks.append(pos+Vector2(-18,-82))
+		spark_times.append(hit_age)
 
 func _draw():
 	if not game:
@@ -454,6 +572,6 @@ func _draw():
 	battlefield()
 	# Foreground pass above every soldier, mount and meteor. At most 12 bursts.
 	for i in sparks.size():
-		draw_sparks(sparks[i],hit_age,i)
+		draw_sparks(sparks[i],spark_times[i],i)
 	if intro:
 		intro.draw_bars(self)

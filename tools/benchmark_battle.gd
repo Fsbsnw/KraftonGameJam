@@ -54,4 +54,12 @@ func run():
 			samples[int(0.99*SAMPLES)]/1000.0, calls/float(SAMPLES)])
 	if "native_enabled" in knight:
 		print("native ", knight.native_enabled, " sprite ", knight.sprite != null)
+	# Let the dummy audio driver release active streams outside the measured frames.
+	var desk = root.get_node_or_null("SoundDesk")
+	if desk and desk.enabled:
+		desk.shutdown()
+	var music = root.get_node_or_null("BattleMusic")
+	if music:
+		music.stop_music()
+		await create_timer(0.15).timeout
 	quit()

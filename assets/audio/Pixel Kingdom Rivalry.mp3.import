@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dca77d5f1rriq"
+path="res://.godot/imported/Pixel Kingdom Rivalry.mp3-62ee27b4f7dff5629d54163c8d669ff6.mp3str"
+
+[deps]
+
+source_file="res://assets/audio/Pixel Kingdom Rivalry.mp3"
+dest_files=["res://.godot/imported/Pixel Kingdom Rivalry.mp3-62ee27b4f7dff5629d54163c8d669ff6.mp3str"]
+
+[params]
+
+loop=true
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
