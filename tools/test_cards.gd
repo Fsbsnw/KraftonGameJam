@@ -11,6 +11,7 @@ func check(ok: bool, label: String):
 
 func setup(cards: Array, center := 0, mana := 2, enemy_turn := false):
 	var b = Battle.new()
+	b.hp=100 # Equal-HP fixtures isolate card effects from the underdog bonus.
 	if enemy_turn:
 		b.active = b.empire
 	b.hand.assign(cards)
@@ -18,8 +19,45 @@ func setup(cards: Array, center := 0, mana := 2, enemy_turn := false):
 	b.orb = center-b.direction*mana
 	return b
 
+func check_strategy():
+	var b = setup([C.SCOUT,C.METEOR],0,1,true)
+	check(b.choose_card()==0,"save meteor at one mana")
+	b.orb=5
+	check(b.choose_card()==1,"commit meteor at five mana")
+	b.orb=1
+	b.hp=24
+	b.hand.push_front(C.SUPPLY)
+	check(b.choose_card()==1,"skip supply for a guaranteed two-card lethal")
+	b.play(b.choose_card())
+	check(b.remaining==0 and b.choose_card()==1,"do not pass up lethal")
+	check(b.play(b.choose_card()).hp==0,"finish combo")
+	b=setup([C.METEOR],0,0,true)
+	check(b.choose_card()==-1,"pass instead of donating six mana")
+	b=setup([C.SCOUT,C.METEOR],0,1,true)
+	b.hp=20
+	check(b.choose_card()==1,"prefer immediate lethal")
+	b=setup([C.SCOUT],0,0,true)
+	b.boss_active=true
+	check(b.choose_card()==0,"boss damage justifies one extra mana")
+	b.played=3
+	check(b.choose_card()==-1,"fourth card surcharge changes decision")
+	b.hp=77
+	check(b.choose_card()==0,"a break refunds the surcharge")
+	b=setup([C.SUPPLY,C.FORTIFY],0,0,true)
+	b.hp=21
+	b.deck.assign([C.METEOR,C.SCOUT])
+	var choice: int = b.choose_card()
+	check(b.hand==[C.SUPPLY,C.FORTIFY] and b.deck==[C.METEOR,C.SCOUT] and b.played==0 and b.hp==21,"planning is pure")
+	b.deck.reverse()
+	check(choice==0 and choice==b.choose_card(),"hidden draw order does not affect planning")
+	b.play(choice)
+	check(b.choose_card()==1,"replan for the newly drawn meteor")
+
 func _initialize():
+	check_strategy()
 	var b = Battle.new()
+	check(b.hp==200 and b.enemy==100 and b.territory()==0.5,"starting HP and formation")
+	check(b.troop_count(0)==12 and b.troop_count(1)==12,"starting troops")
 	for piles in [b.kingdom,b.empire]:
 		var all = piles.hand + piles.deck
 		check(all.size()==9 and Battle.CARDS.size()==7,"starter size")

@@ -17,7 +17,7 @@ var _start_front: float = 0.0
 var _start_trail: float = 0.0
 
 func sync(next_hp: int, delta: float) -> bool:
-	next_hp = clampi(next_hp, 0, 100)
+	next_hp = maxi(next_hp, 0)
 	if hp < 0:
 		hp = next_hp
 		front = float(hp)

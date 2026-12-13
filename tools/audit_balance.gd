@@ -15,6 +15,8 @@ func simulate(restore_hp: int, multiplier: float):
 	var enemy_turns := 0
 	var overflow := 0
 	var passes := 0
+	var stops := 0
+	var timings: Array[int] = []
 	var actions := 0
 	for seed_value in range(20000,21000):
 		seed(seed_value)
@@ -22,7 +24,11 @@ func simulate(restore_hp: int, multiplier: float):
 		b.boss_restore_hp = restore_hp
 		b.boss_attack_multiplier = multiplier
 		while b.hp and b.enemy and b.turn<=30:
+			var start := Time.get_ticks_usec()
 			var i: int = b.choose_card()
+			if b.enemy_turn:
+				timings.append(Time.get_ticks_usec()-start)
+				stops += int(i==-1)
 			var prediction = b.preview(i)
 			var m = b.play(i)
 			if m.summons:
@@ -44,3 +50,6 @@ func simulate(restore_hp: int, multiplier: float):
 		timed_out += int(b.hp>0 and b.enemy>0)
 	print("hp=%d mult=%.2f wins=%d boss=%d timeout=%d turns=%d multi=%d pass=%d beyond6=%d actions=%d" %
 		[restore_hp,multiplier,wins,boss_games,timed_out,enemy_turns,multi,passes,overflow,actions])
+	timings.sort()
+	print("empire stops=%d decisions=%d p95=%dus max=%dus" %
+		[stops,timings.size(),timings[floori(timings.size()*0.95)],timings.back()])

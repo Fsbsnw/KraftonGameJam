@@ -18,7 +18,7 @@ var sparks := PackedVector2Array()
 
 const Ruins = preload("res://game/main/castle_art.gd")
 var castle_stage = [0,0]
-var previous_hp := [100,100]
+var previous_hp := preload("res://game/main/battle.gd").MAX_HP.duplicate()
 @onready var audio = get_node("/root/SoundDesk")
 var previous_stage = [0,0]
 var collapse_age = [1.0,1.0]
@@ -332,7 +332,7 @@ func update_volley(delta: float):
 		if card_shot and motions[team] != "attack":
 			continue
 		var side := team*2-1
-		var count := ceili((game.hp if team == 0 else game.enemy)*0.12)
+		var count: int = game.troop_count(team)
 		for index in range(6, count):
 			if team == 1 and game.boss_active and not waiting_boss and index%3 == 1:
 				continue
@@ -546,8 +546,7 @@ func battlefield():
 	if not zoomed or right > 916:
 		draw_castle(1)
 	for side in [-1,1]:
-		var life = game.hp if side<0 else game.enemy
-		var count = ceili(life*0.12)
+		var count: int = game.troop_count(0 if side<0 else 1)
 		visible_counts[0 if side < 0 else 1] = count
 		var drawn: int = maxi(count,hit_count) if side == hit_side and hit_age < hit_end() else count
 		for row in 3:

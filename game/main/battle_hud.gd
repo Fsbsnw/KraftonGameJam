@@ -86,11 +86,12 @@ func header():
 		var color = BLUE if side==0 else RED
 		draw_texture_rect(HELMETS[side],Rect2(3,0,84,84) if side==0 else ENEMY_PORTRAIT,false)
 		txt(x,25,180,"아르카디아 왕국" if side==0 else "발하임 제국",color,18,0)
-		txt(x+160,25,200,"HP %d / 100"%life,WHITE,15,2)
+		txt(x+160,25,200,"HP %d / %d"%[life,game.MAX_HP[side]],WHITE,15,2)
 		UI.panel(self,BAR,Rect2(x-6,30,372,30),Rect2(40,9,240,51),18,10)
 		_draw_hp_fill(x, side, life, color)
-		for j in [1,2,3]:
-			box(x+j*90-1,36,3,15,DARK)
+		for mark in game.MARKS:
+			var offset: float = mark * 360.0 / game.MAX_HP[side]
+			box(x+(offset if side==0 else 360.0-offset)-1,36,3,15,DARK)
 		_draw_hp_impact(x, side, life)
 	_draw_turn()
 
@@ -111,8 +112,9 @@ func _draw_turn():
 
 func _draw_hp_fill(x: float, side: int, life: int, color: Color) -> void:
 	var fx = hp_feedback[side]
-	var hp_width := roundf((float(life) if fx.hp < 0 else float(fx.front)) * 3.6)
-	var trail_width := roundf((float(life) if fx.hp < 0 else float(fx.trail)) * 3.6)
+	var unit: float = 360.0 / game.MAX_HP[side]
+	var hp_width := roundf((float(life) if fx.hp < 0 else float(fx.front)) * unit)
+	var trail_width := roundf((float(life) if fx.hp < 0 else float(fx.trail)) * unit)
 	if trail_width > hp_width:
 		var trail_x := x + hp_width if side == 0 else x + 360.0 - trail_width
 		box(trail_x, 37, trail_width - hp_width, 13, Color("#e89a57"))
@@ -133,7 +135,7 @@ func _draw_hp_impact(x: float, side: int, life: int) -> void:
 		return
 	var t := float(fx.age) / HPFeedback.FX_TIME
 	var alpha := 1.0 - smoothstep(0.32, 1.0, t)
-	var raw := float(life) * 3.6
+	var raw: float = life * 360.0 / game.MAX_HP[side]
 	var edge := x + raw if side == 0 else x + 360.0 - raw
 	var tint := Color("#adffcb") if fx.recovering else Color("#ffc88a")
 	var intensity := clampf(float(fx.amount) / 18.0, 0.35, 1.0)

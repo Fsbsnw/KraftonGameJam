@@ -48,8 +48,9 @@ var hand: Array:
 	get: return active.hand
 var deck: Array:
 	get: return active.deck
-var hp := 100
-var enemy := 100
+const MAX_HP := [200,100]
+var hp: int = MAX_HP[0]
+var enemy: int = MAX_HP[1]
 var boss_active := false
 var boss_trigger_hp := 25
 var boss_restore_hp := 50
@@ -76,10 +77,18 @@ func _init():
 	kingdom.draw_hand()
 
 func territory() -> float:
-	return float(hp) / maxf(1, hp + enemy)
+	var player := float(hp) / MAX_HP[0]
+	var opponent := float(enemy) / MAX_HP[1]
+	return player / maxf(0.001,player+opponent)
+
+func troop_count(team: int) -> int:
+	return ceili(12.0 * (hp if team == 0 else enemy) / MAX_HP[team])
 
 func cost(id: int) -> int:
-	return CARDS[id][1] + int(played >= 3)
+	return _price(id,played)
+
+static func _price(id: int, used: int) -> int:
+	return CARDS[id][1] + int(used >= 3)
 
 func can_play(index: int) -> bool:
 	return not turn_over and not _pending_damage and hp > 0 and enemy > 0 and index >= -1 and index < hand.size()
@@ -100,10 +109,15 @@ func preview(index := -1) -> Dictionary:
 		return {"valid":false}
 	var id: int = hand[index] if index >= 0 else -1
 	var price := cost(id) if id >= 0 else 0
+	return _project(id,price,pivot,orb,hp if enemy_turn else enemy,hand.size()==1)
+
+# Shared by real moves and hypothetical sequences. The actor's HP stays fixed
+# during an empire turn, and a supply draw is only revealed after play().
+func _project(id: int, price: int, balance: int, ball: int, opposing: int, last: bool) -> Dictionary:
 	var side := direction
-	var center := pivot * side
+	var center := balance * side
 	var support := center
-	var target := orb*side + price
+	var target := ball*side + price
 	var attack: int = CARDS[id][2] if id >= 0 else 0
 	match id:
 		Card.FORTIFY:
@@ -123,7 +137,6 @@ func preview(index := -1) -> Dictionary:
 			else:
 				support += 1
 	var own := enemy if enemy_turn else hp
-	var opposing := hp if enemy_turn else enemy
 	if attack > 0:
 		attack += int(center == 3) + 2 * int(5*own <= 2*(own+opposing))
 		if enemy_turn and boss_active:
@@ -140,7 +153,7 @@ func preview(index := -1) -> Dictionary:
 	var excess := maxi(0,target-final_center)
 	var left := maxi(0,final_center-target)
 	var draws := id == Card.SUPPLY and (not deck.is_empty() or not active.discard.is_empty())
-	var ends := life > 0 and after_hp > 0 and (index < 0 or excess > 0 or (hand.size() == 1 and not draws))
+	var ends := life > 0 and after_hp > 0 and (id < 0 or excess > 0 or (last and not draws))
 	var bonus := (left+excess) if ends else 0
 	return {
 		"valid":true, "id":id, "price":price, "attack":attack, "swings":swings,
@@ -193,10 +206,56 @@ func next_turn():
 	orb = pivot - direction * starting_mana(direction,pivot,passed)
 	active.draw_hand()
 
-# Prefer a winning hit, then efficient plays that keep options open.
+class TurnPlan:
+	var score := -INF
+	var first := -1
+	var win_at := 0
+
+# Compare ending here with every distinct continuation in the visible hand.
+# A bit per slot keeps the original indices intact. At most 326 prefixes for five cards.
+func _search(plan: TurnPlan, mask: int, used: int, balance: int, ball: int, life: int, first: int, drew: bool):
+	if life == 0:
+		# Prefer the shortest guaranteed win, even if it overdraws mana.
+		if not plan.win_at or used < plan.win_at:
+			plan.win_at = used
+			plan.first = first
+		return
+	if plan.win_at and used+1 >= plan.win_at:
+		return
+	var reply := starting_mana(1,balance,absi(balance-ball))
+	# One extra mana can buy a scout or enable a stronger combo. Protect
+	# the last boss HP more carefully once a single meteor could end the game.
+	var risk := 6.0 if boss_active and enemy <= CARDS[Card.METEOR][2] else 4.5
+	var score := hp-life + 2.0*(pivot-balance) - risk*reply
+	if drew:
+		score += 1.5
+	if not plan.win_at and score > plan.score:
+		plan.score = score
+		plan.first = first
+	if not mask:
+		return
+	var seen := 0
+	for i in hand.size():
+		var bit := 1 << i
+		if not (mask & bit):
+			continue
+		var id: int = hand[i]
+		if seen & (1 << id):
+			continue
+		seen |= 1 << id
+		var rest := mask ^ bit
+		var m := _project(id,_price(id,used),balance,ball,life,rest==0)
+		var draw: bool = id == Card.SUPPLY and not m.ends
+		_search(plan,0 if m.ends else rest,used+1,m.pivot,m.orb,m.hp,i if first<0 else first,drew or draw)
+
 func choose_card() -> int:
 	if not can_play(-1):
 		return -1
+	if enemy_turn:
+		var plan := TurnPlan.new()
+		_search(plan,(1 << hand.size())-1,played,pivot,orb,hp,-1,false)
+		return plan.first
+	# Keep the kingdom simulation policy fixed for before/after comparisons.
 	var best := -1
 	var best_score := -2.0*remaining
 	for i in hand.size():
