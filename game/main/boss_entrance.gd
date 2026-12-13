@@ -10,7 +10,10 @@ const WINDUP := 1.88
 const SLASH := 2.70
 const LAND := SLASH - 0.05
 const CUT_START := SLASH - 0.06
-const HOLD := 0.10
+var hold := 0.10
+var slow_motion := 0.12
+var zoom_strength := 1.0
+var letterbox := 84
 
 var cut_start: float
 var hit_time: float
@@ -35,6 +38,13 @@ func _init(front_line: float, cut_duration: float, delay := 0.0):
 	end_time = return_time + 0.57
 	front = front_line
 
+func configure(speed: float, pause: float, recovery: float, transition: float, zoom: float, bars: int):
+	slow_motion = speed
+	hold = pause
+	return_time = hit_time + maxf(pause+0.12,recovery)
+	end_time = return_time + transition
+	zoom_strength = zoom
+	letterbox = bars
 
 func framing() -> float:
 	return smoothstep(0.0, 0.56, age) * (1.0 - smoothstep(return_time, end_time, age))
@@ -51,7 +61,7 @@ func ride_progress() -> float:
 
 func boss_position() -> Vector2:
 	var x := lerpf(1350.0, front + 106.0, ride_progress())
-	var lunge := smoothstep(SLASH - 0.18, SLASH, age) - smoothstep(hit_time + HOLD, return_time, age)
+	var lunge := smoothstep(SLASH - 0.18, SLASH, age) - smoothstep(hit_time + hold, return_time, age)
 	return Vector2(x - 28.0 * lunge, 286.0).round()
 
 
@@ -62,20 +72,20 @@ func rear() -> float:
 func motion_speed() -> float:
 	# Slow only battlefield animation. The cut and impact cues use real time.
 	if age >= hit_time:
-		return smoothstep(hit_time + HOLD, hit_time + 0.22, age)
-	return lerpf(1.0, 0.12, smoothstep(STOP, WINDUP + 0.18, age))
+		return smoothstep(hit_time + hold, hit_time + hold + 0.12, age)
+	return lerpf(1.0, slow_motion, smoothstep(STOP, WINDUP + 0.18, age))
 
 
 func swing() -> float:
 	if age < SLASH:
 		return 0.30 * smoothstep(WINDUP, SLASH - 0.14, age) + 0.30 * smoothstep(SLASH - 0.14, SLASH, age)
-	return 0.60 + 0.13 * smoothstep(SLASH, hit_time, age) + 0.27 * smoothstep(hit_time + HOLD, return_time, age)
+	return 0.60 + 0.13 * smoothstep(SLASH, hit_time, age) + 0.27 * smoothstep(hit_time + hold, return_time, age)
 
 
 func frame_field(field: Node2D) -> void:
 	# Only the battlefield is transformed. Screen controls and camera shake stay independent.
 	var weight := framing()
-	var zoom := 1.0 + weight * (0.56 + 0.40 * smoothstep(1.15, hit_time, age))
+	var zoom := 1.0 + zoom_strength * weight * (0.56 + 0.40 * smoothstep(1.15, hit_time, age))
 	if age >= hit_time:
 		zoom += 0.11 * (1.0 - smoothstep(hit_time, hit_time + 0.26, age))
 	var look := lerpf(888.0, front + 39.0, smoothstep(RIDE, STOP + 0.18, age))
@@ -165,7 +175,7 @@ func draw_impact(canvas: Node2D) -> void:
 
 func draw_bars(canvas: Node2D) -> void:
 	canvas.draw_set_transform_matrix(canvas.transform.affine_inverse())
-	var height := roundf(84 * smoothstep(0.0, 0.34, age) * (1.0 - smoothstep(return_time, end_time, age)))
+	var height := roundf(letterbox * smoothstep(0.0, 0.34, age) * (1.0 - smoothstep(return_time, end_time, age)))
 	canvas.draw_rect(Rect2(-32, -32, 1216, height + 32), Color.BLACK)
 	canvas.draw_rect(Rect2(-32, 648 - height, 1216, height + 32), Color.BLACK)
 	canvas.draw_set_transform(Vector2.ZERO)

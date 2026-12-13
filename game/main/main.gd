@@ -6,12 +6,27 @@ const UI = preload("res://game/main/tiny_ui.gd")
 @export_group("Tutorial")
 ## 강조 영역의 이동과 크기 변경 속도입니다. 1배는 0.32초입니다.
 @export_range(0.25, 4.0, 0.05, "suffix:x") var tutorial_focus_speed := 1.0
+## 초당 표시할 글자 수입니다. 0이면 즉시 표시합니다.
+@export_range(0,100,1) var tutorial_chars_per_second := 32
 @export_group("Music")
 ## 일반 전투곡과 보스 전투곡이 겹쳐서 전환되는 시간입니다.
 @export_range(0.1, 5.0, 0.1, "suffix:s") var music_crossfade := 1.5
-@export_group("Boss Entrance")
+@export_group("Boss Rules")
+## 적 HP가 이 값 이하가 되면 처음 한 번 보스가 등장합니다.
+@export_range(1,99,1) var boss_trigger_hp := 25
+## 등장 직후의 적 HP입니다. 피해 직후의 HP보다 낮아지지 않습니다.
+@export_range(1,100,1) var boss_restore_hp := 50
+## 카드 효과와 피해 보너스를 계산한 뒤 적용합니다.
+@export_range(0.0,5.0,0.05,"suffix:x") var boss_attack_multiplier := 1.5
 ## 등장 베기로 잃는 아군 현재 HP의 비율입니다. 0이면 연출만 재생합니다.
 @export_range(0.0, 100.0, 0.5, "suffix:%") var entrance_damage_percent := 10.0
+@export_group("Boss Entrance")
+@export_range(0.0,1.0,0.01) var boss_slow_motion := 0.12
+@export_range(0.0,0.5,0.01,"suffix:s") var boss_hit_pause := 0.10
+@export_range(0.15,3.0,0.05,"suffix:s") var boss_after_hit := 0.6
+@export_range(0.1,2.0,0.01,"suffix:s") var boss_return_duration := 0.57
+@export_range(0.0,1.5,0.05) var boss_zoom_strength := 1.0
+@export_range(0,120,1,"suffix:px") var boss_letterbox := 84
 ## 검기가 화면을 가르기 시작해 충격과 함께 닫힐 때까지의 시간.
 @export_range(0.1, 3.0, 0.01, "suffix:s") var screen_cut_duration := 0.60
 ## 보스 등장과 일반 횡베기의 사선 분리 시작 시점 보정(초). 음수는 앞당기고 0은 기존 타이밍입니다.
@@ -75,6 +90,9 @@ func _ready():
 	if not sound.enabled:
 		BattleMusic.switch_to(false,music_crossfade)
 	game.entrance_damage_percent = entrance_damage_percent
+	game.boss_trigger_hp = boss_trigger_hp
+	game.boss_restore_hp = boss_restore_hp
+	game.boss_attack_multiplier = boss_attack_multiplier
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	$End.pressed.connect(commit.bind(-1))
 	$End.mouse_entered.connect(show_preview.bind(-1))
@@ -298,7 +316,8 @@ func reveal_action(move, index := -1):
 		card.z_index = 3
 		destination = Vector2(576, 230) - card.pivot_offset
 	else:
-		card.show_enemy_move(move, move.counter_pivot - game.pivot)
+		card.update_card(move.id,move.price,true,false,true)
+		card.show_enemy_effect(move)
 		card.position = destination
 		card.scale = Vector2.ONE * 0.08
 		card.rotation = deg_to_rad(14)
@@ -309,7 +328,7 @@ func reveal_action(move, index := -1):
 	tween.parallel().tween_property(card,"scale",Vector2.ONE * 1.6,0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(card,"rotation",0.0,0.24)
 	tween.parallel().tween_property(overlay,"modulate:a",1.0,0.12)
-	tween.tween_interval(0.32 if player else 1.0)
+	tween.tween_interval(0.32 if player else 0.55)
 	tween.tween_callback(sound.cue.bind(5 if player else 10))
 	tween.tween_property(card,"position",destination,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.parallel().tween_property(card,"scale",Vector2.ZERO,0.15)
@@ -362,6 +381,7 @@ func play_boss_entrance(preview := false):
 	field.rank_delay = rank_delay
 	field.slash_color = slash_color
 	field.summon_boss(screen_cut_duration,slash_delay)
+	field.intro.configure(boss_slow_motion,boss_hit_pause,boss_after_hit,boss_return_duration,boss_zoom_strength,boss_letterbox)
 	field.intro.blast_scale = landing_blast_scale
 	field.intro.sand_scale = sand_scale
 	field.intro.sand_speed = sand_speed
@@ -390,46 +410,21 @@ func commit(index):
 	$End.disabled = true
 	for button in buttons:
 		button.disabled = true
-	if index >= 0:
-		await reveal_action(game.preview(index), index)
-	var meteor: bool = index >= 0 and game.hand[index] == Battle.Card.METEOR
-	if meteor:
-		await field.cast_meteor(1,meteor_fall_time,meteor_color,meteor_scale)
-	var before = sound.snapshot(game)
-	var move = game.play(index)
-	sound.on_action(game,before,move)
-	if game.hp > before.hp:
-		field.restore_age[0] = 0.0
-	field.waiting_boss = move.summons
-	field.animate_track()
-	field.forecast = move
-	field.queue_redraw()
-	for button in buttons:
-		button.set_raised(false)
-		if move.ends:
-			button.hide()
-	for i in move.hits.size():
-		strike(1,Art.classify(move.hits[i],move.swings if i == move.hits.size()-1 else 0,meteor))
-		await field.hit_finished
-	if move.summons:
-		await play_boss_entrance()
-	elif not move.attack and (move.ends or not game.enemy):
-		await get_tree().create_timer(0.78,false).timeout
-	if move.ends and game.hp > 0:
-		await reveal_action(move)
-		var dark: bool = move.tier == 3
-		if dark:
-			await field.cast_meteor(-1,meteor_fall_time,dark_meteor_color,meteor_scale)
-		before = sound.snapshot(game)
-		game.counter(move)
-		sound.on_action(game,before,move,true)
-		if game.enemy > before.enemy:
-			field.restore_age[1] = 0.0
-		strike(-1,Art.classify(move.hit,0,dark))
+	var move = await resolve_card(index)
+	if move.ends and game.hp and game.enemy:
+		game.next_turn()
+		UI.set_caption($End,"제국 행동 중")
 		field.animate_track()
-		field.forecast = game.preview()
-		field.queue_redraw()
-		await field.hit_finished
+		await get_tree().create_timer(0.38,false).timeout
+		while game.enemy_turn and game.hp and game.enemy:
+			var choice: int = game.choose_card()
+			await resolve_card(choice)
+			if game.turn_over:
+				game.next_turn()
+				field.animate_track()
+				sound.cue(12)
+				sound.cue(35,0,0.12)
+		UI.set_caption($End,"턴 종료   ›")
 	if not game.enemy or not game.hp:
 		sound.finish(game.enemy==0)
 		$Result/Panel/Title.text = "아르카디아 승리" if game.enemy==0 else "발하임의 승리"
@@ -448,6 +443,38 @@ func commit(index):
 	else:
 		busy = false
 		update_hand()
+
+func resolve_card(index: int) -> Dictionary:
+	var enemy_turn: bool = game.enemy_turn
+	var side := -1 if enemy_turn else 1
+	var predicted = game.preview(index)
+	if index >= 0:
+		await reveal_action(predicted,-1 if enemy_turn else index)
+	var meteor: bool = predicted.id == Battle.Card.METEOR
+	if meteor:
+		await field.cast_meteor(side,meteor_fall_time,dark_meteor_color if enemy_turn else meteor_color,meteor_scale)
+	var before = sound.snapshot(game)
+	var move = game.play(index)
+	sound.on_action(game,before,move,enemy_turn)
+	if game.enemy > before.enemy:
+		field.restore_age[1] = 0.0
+	field.waiting_boss = move.summons
+	field.animate_track()
+	field.forecast = move
+	field.queue_redraw()
+	if not enemy_turn:
+		for button in buttons:
+			button.set_raised(false)
+			if move.ends:
+				button.hide()
+	if move.attack:
+		strike(side,Art.classify(move.attack,move.swings,meteor))
+		await field.hit_finished
+	if move.summons:
+		await play_boss_entrance()
+	elif not move.attack or enemy_turn:
+		await get_tree().create_timer(0.33,false).timeout
+	return move
 
 func animate_victory(age: float):
 	victory_age = age

@@ -133,7 +133,8 @@ stream = ExtResource("video")
 expand = true
 autoplay = true
 loop = true
-volume = 0.7
+bus = &"Lobby"
+volume = 1.0
 
 [node name="Title" parent="." instance=ExtResource("title")]
 layout_mode = 0
@@ -181,14 +182,15 @@ expand_icon = true
 visible = false
 layout_mode = 0
 offset_left = 835.0
-offset_top = 345.0
+offset_top = 166.0
 offset_right = 1123.0
-offset_bottom = 492.0
+offset_bottom = 166.0
+grow_vertical = 1
 theme_override_styles/panel = SubResource("panel")
 
 [node name="Rows" type="VBoxContainer" parent="Options"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 7
 
 [node name="VolumeLabel" type="Label" parent="Options/Rows"]
 layout_mode = 2
@@ -201,6 +203,66 @@ custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 accessibility_name = "영상 음량"
+max_value = 1.0
+step = 0.01
+
+[node name="MusicRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+
+[node name="MusicLabel" type="Label" parent="Options/Rows/MusicRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.949, 0.787, 1)
+text = "전투 음악"
+
+[node name="ListenMusic" type="Button" parent="Options/Rows/MusicRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(62, 32)
+theme_override_font_sizes/font_size = 15
+text = "듣기"
+
+[node name="BattleVolume" type="HSlider" parent="Options/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+accessibility_name = "전투 음악"
+max_value = 1.0
+step = 0.01
+
+[node name="EffectsRow" type="HBoxContainer" parent="Options/Rows"]
+layout_mode = 2
+
+[node name="EffectsLabel" type="Label" parent="Options/Rows/EffectsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.949, 0.787, 1)
+text = "효과음"
+
+[node name="ListenEffects" type="Button" parent="Options/Rows/EffectsRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(62, 32)
+theme_override_font_sizes/font_size = 15
+text = "듣기"
+tooltip_text = "카드와 전투 효과음, 전장 환경음"
+
+[node name="Sample" type="AudioStreamPlayer" parent="."]
+
+[node name="SampleTimer" type="Timer" parent="."]
+one_shot = true
+
+[node name="SaveTimer" type="Timer" parent="."]
+wait_time = 0.35
+one_shot = true
+
+[node name="EffectsVolume" type="HSlider" parent="Options/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+accessibility_name = "효과음"
 max_value = 1.0
 step = 0.01
 

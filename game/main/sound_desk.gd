@@ -23,9 +23,43 @@ var recent: Array[int] = []
 var menu
 var scene_epoch := 0
 var ended := false
-var music_level := 1.0
+var mix_path := "user://audio_levels.cfg"
+const LOBBY_BUS := "Lobby"
+const MUSIC_BUS := "BattleMusic"
+const FX_BUS := "Effects"
+var levels := {LOBBY_BUS:0.7, MUSIC_BUS:0.7, FX_BUS:1.0}
+
+func bus_for(id: int) -> String:
+	if id == 64:
+		return LOBBY_BUS
+	return MUSIC_BUS if id in [65,66] else FX_BUS
+
+func set_level(key: String, value: float):
+	levels[key] = clampf(value,0.0,1.0)
+	var index := AudioServer.get_bus_index(key)
+	AudioServer.set_bus_mute(index,levels[key] == 0)
+	AudioServer.set_bus_volume_db(index,linear_to_db(maxf(0.0001,levels[key])))
+
+func save_levels() -> bool:
+	var settings := ConfigFile.new()
+	for key in levels:
+		settings.set_value("volume",key,levels[key])
+	if settings.save(mix_path) != OK:
+		push_warning("음량을 저장하지 못했습니다.")
+		return false
+	return true
+
+func setup_mix():
+	var settings := ConfigFile.new()
+	settings.load(mix_path)
+	for key in levels:
+		if AudioServer.get_bus_index(key) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count-1,key)
+		set_level(key,settings.get_value("volume",key,levels[key]))
 
 func _ready():
+	setup_mix()
 	layer = 90
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_process(false)
@@ -141,11 +175,11 @@ static func load_wav(file: String):
 		bytes.encode_u16(20,1)
 	return AudioStreamWAV.load_from_buffer(bytes)
 
-func request(p, path: String, id: int, gain: float, loop := false):
+func request(p, path: String, id: int, gain: float, loop := false, auditioning := false):
 	pending.erase(p)
 	if path.is_empty():
 		return
-	var job = {path=path,id=id,gain=gain,loop=loop,deadline=0 if loop or p == preview else Time.get_ticks_msec()+220}
+	var job = {path=path,id=id,gain=gain,loop=loop,deadline=0 if loop or auditioning or p == preview else Time.get_ticks_msec()+220}
 	if cache.has(path):
 		start(p,cache[path],job)
 	else:
@@ -157,9 +191,8 @@ func start(p,stream: AudioStreamWAV,job):
 		stream.loop_end = roundi(stream.get_length()*stream.mix_rate)
 		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	p.stream = stream
+	p.bus = bus_for(job.id)
 	p.volume_db = GAIN.get(job.id,-15) + job.gain
-	if job.id == 64 and p != preview:
-		p.volume_db += linear_to_db(music_level)
 	p.play()
 	if menu.visible and p != preview:
 		p.stream_paused = true
@@ -257,28 +290,21 @@ func wire(button: BaseButton):
 		button.mouse_entered.connect(cue.bind(1))
 		button.pressed.connect(cue.bind(2))
 
-func set_music_level(value: float):
-	music_level = value
-	if beds.has(64):
-		beds[64].volume_db = GAIN[64]+linear_to_db(value)
-
 func snapshot(game):
 	return {hp=game.hp,enemy=game.enemy,pivot=game.pivot,orb=game.orb,side=signi(game.hp-game.enemy),boss=game.boss_active}
 
 func on_action(game, before, move, counter := false):
 	if not enabled:
 		return
-	if counter:
-		cue(48 if game.boss_active else 31 if move.tier == 0 else 13)
-		cue(49 if game.boss_active else 15,-3,0.15)
-		if game.hp > 0:
-			cue(12,-3,0.47)
-			cue(35,0,0.6)
-	elif move.id >= 0:
+	if move.id >= 0:
 		var fx = [25,29,27,28,26,0,32]
 		cue(fx[move.id])
 		if move.attack:
-			cue(50 if before.boss else 14,-4,0.15)
+			if counter:
+				cue(48 if game.boss_active else 31)
+				cue(49 if game.boss_active else 15,-3,0.15)
+			else:
+				cue(50 if before.boss else 14,-4,0.15)
 			if move.attack >= 15:
 				cue(23,-3,0.08)
 		if move.excess:

@@ -16,7 +16,7 @@ const WHITE = Color("f5f2e9")
 const DIM = Color("adbed2")
 const DARK = Color("0e1726")
 var font: Font
-var shown_orb := -3.0
+var shown_orb := -2.0
 var shown_pivot := 0.0
 var orb_marker := Marker.new(preload("res://assets/art/balance/mana.png"), Color("70efff"))
 var pivot_marker := Marker.new(preload("res://assets/art/balance/fulcrum.png"), Color("ffcf53"))
@@ -209,24 +209,14 @@ func track():
 			FX.draw(self, FX.COLLECT_BURST, point(shown_pivot) + FOOT + Vector2(0, 30), t, 1.0, false, GOLD)
 	if charge > 0:
 		preload("res://game/main/impact_art.gd").gather(self,point(shown_orb),charge,Color("9afcff"))
-	mana_counter(71,maxi(0,game.remaining),false)
-	mana_counter(1037,maxi(0,game.orb-game.pivot),true)
-
-func draw_active_effects():
-	if hover or not game.penalty:
-		return
-	var status := PackedStringArray()
-	if game.penalty:
-		status.append("적 마력 −%d" % game.penalty)
-	if game.territory() <= 0.4:
-		status.append("열세 +2")
-	if game.pivot == 3:
-		status.append("피해 +1")
-	if not status.is_empty():
-		txt(4,495,206," · ".join(status.slice(0,2)),GOLD,14)
+	var next: int = game.starting_mana(-game.direction,game.pivot,absi(game.pivot-game.orb))
+	var active_left: bool = not game.enemy_turn
+	mana_counter(71,game.remaining if active_left else next,false)
+	mana_counter(1037,next if active_left else game.remaining,true)
+	txt(12,361,160,"남은 마력" if active_left else "아군 시작 마력",BLUE,15)
+	txt(978,361,160,"적 시작 마력" if active_left else "남은 마력",RED,15)
 
 func _draw():
 	if game:
 		header()
 		track()
-		draw_active_effects()

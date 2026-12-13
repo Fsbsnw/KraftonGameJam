@@ -71,19 +71,15 @@ func update_card(id: int, amount: int, fatigue: bool, hovered: bool, valid: bool
 	set_raised(hovered)
 	queue_redraw()
 
-func show_enemy_move(move, pivot_change):
-	title = move.pattern[0]
-	grade = "제국 행동"
-	price = move.mana
-	tired = true
-	icon_index = [0,15,2,12][move.tier]
-	row = 2
-	badge = Badge.MAGIC if move.tier == 3 else Badge.ATTACK
-	lines = ["피해 %d" % move.hit]
-	if pivot_change:
-		lines.append("중심점 %d" % pivot_change)
-	if move.next_orb != -3:
-		lines.append("다음 구슬 %+d" % move.next_orb)
+func show_enemy_effect(move):
+	lines = ["피해 %d" % move.attack] if move.attack else []
+	if move.id == Battle.Card.SUPPLY:
+		lines.append("마력 +1 · 뽑기")
+	lines.append("남은 마력 %d" % move.remaining)
+	if move.ends:
+		lines.append("아군 시작 %d" % move.next_mana)
+	if move.id == Battle.Card.METEOR:
+		title = "제국 암흑 메테오"
 	queue_redraw()
 
 func set_raised(active: bool):
@@ -117,6 +113,14 @@ func label_at(y, content, ink, px, x = 0, width = 138, outline = 0):
 		draw_string_outline(font, Vector2(x,y),content,HORIZONTAL_ALIGNMENT_CENTER,width,px,outline,UI.INK)
 	draw_string(font,Vector2(x,y),content,HORIZONTAL_ALIGNMENT_CENTER,width,px,ink)
 
+const COST_RECT := Rect2(-4,-5,39,39)
+
+func draw_cost():
+	draw_badge(Badge.FATIGUE if tired else Badge.MANA,COST_RECT)
+	var font = get_theme_default_font()
+	var baseline := COST_RECT.get_center().y + (font.get_ascent(18)-font.get_descent(18))*0.5
+	label_at(roundi(baseline),str(price),Color.WHITE,18,COST_RECT.position.x,COST_RECT.size.x,3)
+
 func draw_badge(kind, rect):
 	draw_texture_rect_region(ATLAS,rect,Rect2(104 * kind + 4,408,96,96))
 
@@ -129,10 +133,9 @@ func _draw():
 	draw_texture_rect_region(ATLAS, bounds, source, Color.WHITE if playable or face_down else Color("e3aaa2"))
 	if face_down:
 		return
-	draw_badge(Badge.FATIGUE if tired else Badge.MANA,Rect2(-4,-5,39,39))
+	draw_cost()
 	draw_badge(badge,Rect2(107,-3,33,33))
 	draw_texture_rect(ICONS[icon_index],Rect2(39,24,60,60),false)
-	label_at(21,str(price),Color.WHITE,18,-4,39,3)
 	var tucked := compact and not raised and z_index == 0
 	label_at(103,title,Color("fffbe4"),14 if tucked or title.length() >= 8 else 16,-16 if tucked else 0,138,3)
 	var ink = UI.INK if row < 2 else Color("fff2d2")

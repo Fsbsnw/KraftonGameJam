@@ -1045,10 +1045,10 @@
  },
  {
   "id": 37,
-  "name": "받침점 이동",
+  "name": "중심점 이동",
   "group": "마력 저울 및 전선 변화",
   "priority": "P0",
-  "cue": "저울의 받침점 이동",
+  "cue": "저울의 중심점 이동",
   "paths": [
    "Magic/cardandboardgamessfxandmusic_row/SFX_OBJECTS_MagicCube_Turn_003__4274e6c06a.wav",
    "Mechanical_SciFi/industrialsoundeffectsbundle_row/Heavy_Wood_Sliding_Into_Slot_5__a2a12366a3.wav",

@@ -1,10 +1,14 @@
 extends Node
 
 # Retain the outgoing track across a battle restart.
-var level := 0.7
+var level := 1.0
 var target := Vector2.ZERO
 var power := Vector2.ZERO
 var fade: Tween
+
+func _ready():
+	$Battle.bus = &"BattleMusic"
+	$Boss.bus = &"BattleMusic"
 
 func stop_music():
 	if fade:

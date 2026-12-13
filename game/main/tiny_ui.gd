@@ -43,14 +43,18 @@ static func ribbon(canvas,rect,row):
 
 static func style_button(button: Button):
 	button.accessibility_name = button.text
-	var caption = button.text
 	button.text = ""
 	button.flat = true
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
-	button.draw.connect(draw_button.bind(button,caption))
+	button.draw.connect(draw_button.bind(button))
 
-static func draw_button(button: Button,caption: String):
+static func set_caption(button: Button, caption: String):
+	button.accessibility_name = caption
+	button.queue_redraw()
+
+static func draw_button(button: Button):
+	var caption = button.accessibility_name
 	var down = button.is_pressed()
 	var tint = Color("999999") if button.disabled else Color(1.22,1.22,1.22) if button.is_hovered() else Color.WHITE
 	var bounds = Rect2(Vector2.ZERO,button.size)

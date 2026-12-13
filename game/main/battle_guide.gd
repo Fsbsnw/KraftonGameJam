@@ -3,8 +3,8 @@ extends Control
 const UI = preload("res://game/main/tiny_ui.gd")
 const CAPTAIN = preload("res://assets/art/tutorial/captain.png")
 const PANEL := Rect2(160, 118, 832, 209)
-const TITLES := ["전투 목표", "손패와 비용", "마력 저울", "카드 미리보기", "브레이크와 중심점", "턴 종료와 반격", "우세와 열세", "기마 보스"]
-enum Step { GOAL, HAND, MANA, TRY, SWING, END, BALANCE, BOSS }
+const TITLES := ["전투 목표", "카드 쓰기", "마력 읽기", "카드 미리보기", "브레이크", "턴이 끝날 때", "마력 넘겨주기", "중심점의 힘", "기마 보스"]
+enum Step { GOAL, HAND, MANA, TRY, SWING, END, BALANCE, CENTER, BOSS }
 
 var previous := Button.new()
 var advance := Button.new()
@@ -18,6 +18,8 @@ var focus_rect := Rect2()
 var focus_tween: Tween
 var glow_time := 0.0
 var mask := Node2D.new()
+var text_box := RichTextLabel.new()
+var text_time := 0.0
 
 func _ready():
 	main = get_parent()
@@ -28,11 +30,21 @@ func _ready():
 	mask.show_behind_parent = true
 	mask.draw.connect(_draw_mask)
 	add_child(mask)
+	text_box.position = Vector2(365,190)
+	text_box.size = Vector2(597,65)
+	text_box.mouse_filter = MOUSE_FILTER_IGNORE
+	text_box.bbcode_enabled = true
+	text_box.scroll_active = false
+	text_box.autowrap_mode = TextServer.AUTOWRAP_OFF
+	text_box.add_theme_font_override("normal_font",font)
+	text_box.add_theme_color_override("default_color",UI.INK)
+	text_box.add_theme_constant_override("line_separation",7)
+	add_child(text_box)
 	set_process(false)
 	_button(self, skip, "건너뛰기", Rect2(362,260,132,48), close)
 	_button(self, previous, "이전", Rect2(666,260,116,48), _step.bind(-1))
-	_button(self, advance, "다음  ›", Rect2(791,260,167,48), _step.bind(1))
-	_button(self, finish, "전투로", Rect2(791,260,167,48), close)
+	_button(self, advance, "다음  ›", Rect2(791,260,167,48), _next)
+	_button(self, finish, "전투로", Rect2(791,260,167,48), _next)
 
 func _button(parent, button: Button, caption: String, bounds: Rect2, action: Callable):
 	button.text = caption
@@ -83,6 +95,7 @@ func _step(delta: int):
 				selected = i
 				break
 	main.preview_card(selected)
+	_set_text()
 	queue_redraw()
 
 func _gui_input(event: InputEvent):
@@ -95,6 +108,7 @@ func _gui_input(event: InputEvent):
 				if selected != i:
 					selected = i
 					main.preview_card(i)
+					_set_text(true)
 					queue_redraw()
 				return
 
@@ -107,21 +121,18 @@ func _unhandled_key_input(event: InputEvent):
 		KEY_LEFT:
 			_step(-1)
 		KEY_RIGHT, KEY_SPACE, KEY_ENTER:
-			if finish.visible:
-				close()
-			else:
-				_step(1)
+			_next()
 		_:
 			return
 	get_viewport().set_input_as_handled()
 
 func _focus() -> Rect2:
 	match page:
-		Step.GOAL, Step.SWING, Step.BALANCE:
+		Step.GOAL, Step.SWING:
 			return Rect2(4,4,1144,99)
 		Step.HAND:
 			return Rect2(200,443,752,201)
-		Step.MANA:
+		Step.MANA, Step.BALANCE, Step.CENTER:
 			return Rect2(23,341,1106,104)
 		Step.TRY:
 			return Rect2(170,341,812,303)
@@ -133,39 +144,67 @@ func _explanation() -> Array:
 	var game = main.game
 	match page:
 		Step.GOAL:
-			return ["왼쪽 파란 성이 우리 왕국, 오른쪽 붉은 성이 제국입니다.",
-				"우리 성을 지키며 보스가 나온 뒤 제국의 HP를 0으로 만드세요."]
+			return ["왼쪽 [파란 성]이 우리 성이에요. 오른쪽 {붉은 성}을 공격하세요.",
+				"보스를 불러낸 뒤 {적 HP를 0}으로 만들면 승리합니다."]
 		Step.HAND:
-			return ["카드 왼쪽 위 숫자가 마력 비용입니다. 클릭하면 카드를 씁니다.",
-				"한 턴에 네 번째로 내는 카드부터는 각각 마력이 1 더 듭니다."]
+			return ["카드 왼쪽 위 [숫자]가 쓸 마력입니다. 카드를 눌러 사용하세요.",
+				"매 턴 5장을 뽑아요. {네 번째 카드부터}는 한 장마다 {1}이 더 들어요."]
 		Step.MANA:
-			return ["구슬이 세모에 딱 닿아도 손패가 남으면 계속 행동할 수 있습니다.",
-				"파란 수정은 남은 마력, 붉은 수정은 적에게 넘길 초과분입니다."]
+			return ["카드를 내면 [구슬]이 비용만큼 오른쪽으로 움직여요.",
+				"세모가 [중심점]이에요. 딱 닿으면 [마력 0]이지만 더 낼 수 있어요."]
 		Step.TRY:
 			if selected < 0:
-				return ["카드에 마우스를 올리면 이동할 위치가 반투명하게 보입니다.", "이 안내 중에는 카드를 소모하지 않습니다."]
+				return ["손패에 마우스를 올려 보세요.", "[반투명 구슬]이 카드를 쓴 뒤의 위치예요."]
 			var move = game.preview(selected)
-			var outcome = "턴 종료" if move.ends else "계속 행동"
+			var outcome := "{턴 종료}" if move.ends else "[계속 행동]"
 			if move.enemy == 0:
-				outcome = "승리"
-			elif move.survival == 0:
-				outcome = "패배"
-			return ["카드를 가리켜 보세요. 반투명 구슬이 도착할 자리입니다.",
-				"%s · 피해 %d · 남는 HP %d · %s" % [game.CARDS[game.hand[selected]][0],move.attack,move.survival,outcome]]
+				outcome = "[승리]"
+			elif move.hp == 0:
+				outcome = "{패배}"
+			return ["카드에 마우스를 올려 [구슬과 중심점]이 갈 곳을 확인하세요.",
+				"[%s]  피해 %d · 남은 마력 %d · %s" % [game.CARDS[move.id][0],move.attack,move.remaining,outcome]]
 		Step.SWING:
-			return ["HP가 75, 50, 25를 넘다가 그 이하가 되면 브레이크가 일어납니다.",
-				"적은 중심점이 오른쪽으로 한 칸 밀리고, 우리는 왼쪽으로 밀립니다."]
+			return ["성의 HP가 [75, 50, 25]에 닿거나 그 아래로 떨어지면 [브레이크]!",
+				"적이 당하면 중심점이 [오른쪽]으로, 우리가 당하면 {왼쪽}으로 가요."]
 		Step.END:
-			return ["마력을 초과하거나 손패를 다 쓰거나 턴을 끝내면 반격을 받습니다.",
-				"초과분만큼 적 마력이 늘고, 이번 턴 적 브레이크마다 1씩 줄어듭니다."]
+			return ["[턴 종료]를 누르거나 손패를 다 쓰면 적이 움직여요.",
+				"중심점을 {넘겨 써도} 턴이 끝나요. 적도 카드를 여러 장 냅니다."]
 		Step.BALANCE:
-			return ["중심점 +2부터 적 기본 마력이 1로 줄고, +3이면 우리 공격 피해 +1!",
-				"양측 HP 합계에서 우리 몫이 40% 이하면 공격 피해가 2 늘어납니다."]
-	var percent := String.num(game.entrance_damage_percent, 1).trim_suffix(".0")
-	return ["제국 HP가 처음 25 이하가 되면 50으로 회복하고 보스가 나옵니다.",
-		"등장 피해는 우리 현재 HP의 %s%%. 이후 적 공격은 1.5배입니다." % percent]
+			return ["마력을 {1 남겨도}, {1 초과해도} 상대에게 마력 1을 줘요.",
+				"중심점이 0이면 적은 기본 [2]에 받은 [1]을 더해 {3}으로 시작해요."]
+		Step.CENTER:
+			return ["[중심점]은 턴이 바뀌어도 그대로예요. 오른쪽일수록 유리해요.",
+				"[+1]이라면 보너스 없이 우리는 [3], 적은 {1}로 시작해요."]
+	return ["적 HP가 {%d 이하}가 되면 한 번만 보스가 나와 HP를 {%d}까지 채워요." % [game.boss_trigger_hp,game.boss_restore_hp],
+		"등장할 때 우리 현재 HP의 {%s%%}를 깎고, 이후 적 피해가 {%s배}가 돼요." % [str(game.entrance_damage_percent).trim_suffix(".0"),str(game.boss_attack_multiplier).trim_suffix(".0")]]
+
+func _next():
+	if text_box.visible_characters < text_box.get_total_character_count():
+		text_box.visible_characters = text_box.get_total_character_count()
+	elif page == Step.BOSS:
+		close()
+	else:
+		_step(1)
+
+func _set_text(instant := false):
+	var lines := _explanation()
+	var px := 18
+	for line in lines:
+		var plain: String = line.replace("[","").replace("]","").replace("{","").replace("}","")
+		while px > 13 and font.get_string_size(plain,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > 590:
+			px -= 1
+	text_box.add_theme_font_size_override("normal_font_size",px)
+	var msg := "\n".join(lines)
+	msg = msg.replace("]","</color>").replace("}","</color>").replace("[","<color=#006480>").replace("{","<color=#af3120>")
+	text_box.text = msg.replace("<","[").replace(">","]")
+	text_time = 0.0
+	text_box.visible_characters = text_box.get_total_character_count() if instant or main.tutorial_chars_per_second == 0 else 0
 
 func _process(delta: float):
+	var length := text_box.get_total_character_count()
+	if text_box.visible_characters < length:
+		text_time += delta
+		text_box.visible_characters = mini(length,int(text_time * main.tutorial_chars_per_second))
 	var previous_tick := int(glow_time * 30)
 	glow_time += delta
 	if (focus_tween and focus_tween.is_running()) or previous_tick != int(glow_time * 30):
@@ -199,9 +238,3 @@ func _draw():
 	draw_string(font,Vector2(365,170),TITLES[page],HORIZONTAL_ALIGNMENT_LEFT,450,25,Color("235a69"))
 	draw_string(font,Vector2(839,169),"%02d / %02d" % [page+1,TITLES.size()],HORIZONTAL_ALIGNMENT_RIGHT,114,18,Color("89532f"))
 	draw_line(Vector2(365,181),Vector2(954,181),Color("c59156"),2)
-	var lines := _explanation()
-	for i in lines.size():
-		var px := 18
-		while px > 14 and font.get_string_size(lines[i],HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > 594:
-			px -= 1
-		draw_string(font,Vector2(365,211+29*i),lines[i],HORIZONTAL_ALIGNMENT_LEFT,594,px,UI.INK)
