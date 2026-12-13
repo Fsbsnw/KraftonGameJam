@@ -30,6 +30,7 @@ func _set_fullscreen(enabled: bool) -> void:
 
 
 func _start_game(debug_preview := false) -> void:
+	BattleMusic.level = volume.value
 	var tree := get_tree()
 	tree.scene_changed.connect(func():
 		var battle = tree.current_scene

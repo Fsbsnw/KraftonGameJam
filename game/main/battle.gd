@@ -42,7 +42,7 @@ var pending_pivot := 0
 var locked := false
 var hand := []
 var deck := [Card.CHARGE,Card.CHARGE,Card.CHARGE,Card.CHARGE,Card.CHARGE,
-	Card.RECRUIT,Card.RECRUIT,Card.RECRUIT,Card.SMASH,Card.LEVY]
+	Card.RECRUIT,Card.RECRUIT,Card.RECRUIT,Card.SMASH,Card.LEVY,Card.METEOR]
 var discard := []
 
 static func grade(id: int) -> int:

@@ -27,6 +27,7 @@ var hover := false
 var elapsed := 0.0
 var hp_feedback := [HPFeedback.new(), HPFeedback.new()]
 var last_turn := -1
+var charge := 0.0
 
 func _ready():
 	var title := TITLE.instantiate() as TextureRect
@@ -39,6 +40,14 @@ func sync(field, delta: float):
 	if not visible:
 		return
 	game = field.game
+	var next_charge: float = 0.0
+	if field.cast_left > 0:
+		next_charge = 1.0-field.cast_left/field.fall_time
+	elif field.hit_pending and field.hit_age < 0:
+		next_charge = 1.0+field.hit_age/field.windup_time
+	if charge != next_charge:
+		charge = next_charge
+		queue_redraw()
 	forecast = field.forecast
 	var dirty: bool = hp_feedback[0].sync(game.hp, delta)
 	dirty = hp_feedback[1].sync(game.enemy, delta) or dirty
@@ -191,6 +200,8 @@ func track():
 			orb_marker.preview(self, point(forecast.orb), elapsed)
 	pivot_marker.draw(self, point(shown_pivot) + FOOT, motion_time)
 	orb_marker.draw(self, point(shown_orb), motion_time)
+	if charge > 0:
+		preload("res://game/main/impact_art.gd").gather(self,point(shown_orb),charge,Color("9afcff"))
 	mana_counter(71,maxi(0,game.remaining),false)
 	mana_counter(1037,maxi(0,-game.remaining),true)
 

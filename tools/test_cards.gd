@@ -23,7 +23,7 @@ func _initialize():
 		check(predicted==sample.play(0),"preview mismatch %d"%id)
 	var b = Battle.new()
 	var all = b.hand + b.deck
-	check(b.hand.size()==5 and all.size()==10 and all.count(C.CHARGE)==5 and all.count(C.RECRUIT)==3 and all.count(C.SMASH)==1 and all.count(C.LEVY)==1,"starter")
+	check(b.hand.size()==5 and all.size()==11 and all.count(C.METEOR)==1 and all.count(C.CHARGE)==5 and all.count(C.RECRUIT)==3 and all.count(C.SMASH)==1 and all.count(C.LEVY)==1,"starter")
 	for pair in [[C.SMASH,C.FINISH,20],[C.FINISH,C.SMASH,16]]:
 		b = setup(pair.slice(0,2))
 		b.play(0)

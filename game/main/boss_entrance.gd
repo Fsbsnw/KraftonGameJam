@@ -1,6 +1,8 @@
 extends RefCounted
 
 const DUST = preload("res://assets/art/kingdom/Dust_01.png")
+const Art = preload("res://game/main/impact_art.gd")
+var blast_scale := 1.0
 const RIDE := 0.55
 const STOP := 1.62
 const WINDUP := 1.88
@@ -9,6 +11,7 @@ const LAND := SLASH - 0.05
 const CUT_START := SLASH - 0.06
 const HOLD := 0.10
 
+var cut_start: float
 var hit_time: float
 var return_time: float
 var end_time: float
@@ -22,8 +25,11 @@ var shake_duration := 0.21
 var shake_frequency := 14.0
 
 
-func _init(front_line: float, cut_duration: float):
-	hit_time = CUT_START + maxf(0.1, cut_duration)
+func _init(front_line: float, cut_duration: float, delay := 0.0):
+	var duration := maxf(0.1, cut_duration)
+	# A very short cut must still close after the blade reaches full extension.
+	cut_start = maxf(CUT_START + delay, SLASH + 0.01 - duration)
+	hit_time = cut_start + duration
 	return_time = hit_time + 0.60
 	end_time = return_time + 0.57
 	front = front_line
@@ -86,11 +92,14 @@ func frame_field(field: Node2D) -> void:
 
 func draw_landing(canvas: Node2D) -> void:
 	var t := (age - LAND) * sand_speed / 0.43
-	if t < 0 or t >= 1 or sand_scale <= 0:
+	if t < 0:
 		return
 	# Anchor the puff to the hoof contact, independent of the rider's lunge.
 	var lunge := smoothstep(SLASH - 0.18, SLASH, LAND)
 	var ground := Vector2(roundf(front + 106 - 28*lunge) - 30, 286)
+	if t >= 1 or sand_scale <= 0:
+		Art.burst(canvas,ground,(age-LAND)/0.36,blast_scale)
+		return
 	for side in [-1,1]:
 		for i in 3:
 			var u := (t - i*0.045)/(1.0-i*0.045)
@@ -107,6 +116,7 @@ func draw_landing(canvas: Node2D) -> void:
 		var dx := (1 if i%2 else -1)*(18+(i*23)%62)
 		var pos := ground+Vector2(dx*u,-(54+(i*37)%95)*u*(1-u))*sand_scale
 		canvas.draw_rect(Rect2(pos.round(),Vector2(3,2)*sand_scale),Color("ffdf91") if i%3 else Color("a26139"))
+	Art.burst(canvas,ground,(age-LAND)/0.36,blast_scale)
 
 
 func draw_dust(canvas: Node2D) -> void:
@@ -122,9 +132,8 @@ func draw_dust(canvas: Node2D) -> void:
 		canvas.draw_texture_rect_region(DUST, Rect2(center - size / 2, size),
 			Rect2(floori(t * 8) * 64, 0, 64, 64), Color(1, 0.88, 0.63, 0.85))
 
-
 func update_cut(field: Node2D, overlay: ColorRect) -> void:
-	overlay.visible = age >= CUT_START and age < hit_time
+	overlay.visible = age >= cut_start and age < hit_time
 	if not overlay.visible:
 		return
 	# Cancel battlefield zoom while keeping the seam on the sword trail.
@@ -132,7 +141,7 @@ func update_cut(field: Node2D, overlay: ColorRect) -> void:
 	overlay.position = -field.position * overlay.scale
 	var center := field.transform * Vector2(front - 30.0, 237)
 	overlay.material.set_shader_parameter("origin", center)
-	overlay.material.set_shader_parameter("progress", inverse_lerp(CUT_START, hit_time, age))
+	overlay.material.set_shader_parameter("progress", inverse_lerp(cut_start, hit_time, age))
 
 
 func draw_impact(canvas: Node2D) -> void:
