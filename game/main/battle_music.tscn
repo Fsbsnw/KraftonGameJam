@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/main/battle_music.gd" id="music"]
+[ext_resource type="AudioStream" path="res://assets/audio/Pixel Kingdom Rivalry.mp3" id="battle"]
+[ext_resource type="AudioStream" path="res://assets/audio/Mid-Gallop Desperation.mp3" id="boss"]
+
+[node name="BattleMusic" type="Node"]
+script = ExtResource("music")
+
+[node name="Battle" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("battle")
+volume_db = -80.0
+
+[node name="Boss" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("boss")
+volume_db = -80.0
