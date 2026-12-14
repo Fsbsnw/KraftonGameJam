@@ -4,6 +4,10 @@
 
 《Swing State》는 2026년 12월 12일 제3 회 크래프톤 정글 게임잼에서 기획자 한 명과 개발자 두 명이 함께 만든 **1인용 턴제 카드 전략 게임**입니다. 아르카디아 왕국을 지휘해 발하임 제국의 기마 보스를 쓰러뜨리세요.
 
+**[Windows 64비트 게임 다운로드 · v1.0.0 (ZIP)](https://github.com/Fsbsnw/KraftonGameJam/releases/download/v1.0.0/Swing-State-v1.0.0-Windows-x64.zip)** · [릴리스 정보](https://github.com/Fsbsnw/KraftonGameJam/releases/tag/v1.0.0)
+
+ZIP 전체를 압축 해제하고 `Swing State.exe`를 실행하세요. 같은 폴더에 `Swing State.pck`가 있으면 Godot 설치 없이 플레이할 수 있습니다.
+
 ![첫 턴에 경계선 돌파를 가리킨 화면. 마력 구슬은 중심점 왼쪽 두 칸에 있고, 사용 후 위치는 오른쪽 한 칸에 반투명하게 표시된다.](docs/screenshots/mana-preview.webp)
 
 ## 첫 턴에 어떤 카드를 낼까?
@@ -41,9 +45,9 @@
 |:---:|:---:|
 | ![전장이 어두워지고 제국 병사 위로 떨어지는 운석](docs/screenshots/meteor.webp) | ![기마 보스가 착지하며 전선을 가르는 순간](docs/screenshots/boss-entrance.webp) |
 
-## 실행과 조작
+## Godot에서 실행하기
 
-[Godot 4.8 표준 빌드](https://godotengine.org/download/archive/4.8-stable/)와 Compatibility 렌더러를 사용합니다. 기본 실행에는 GDScript만 있으면 됩니다.
+소스 코드로 실행할 때는 [Godot 4.8 표준 빌드](https://godotengine.org/download/archive/4.8-stable/)와 Compatibility 렌더러를 사용합니다. 기본 실행에는 GDScript만 있으면 됩니다.
 
 1. Godot 프로젝트 매니저에서 **Import**를 누르고 [`project.godot`](project.godot)을 선택합니다.
 2. **F5**로 로비를 열고 **게임 시작**을 누릅니다. 오른쪽 아래 톱니바퀴에서 음량과 전체 화면을 조절하고 **Esc**로 설정을 닫습니다.
